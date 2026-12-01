@@ -396,5 +396,21 @@ export function buildTableFromLines(lines: PdfLine[]): ParsedTable {
       rows.map((row) => row[index] ?? ''),
     ),
   }))
-  return { columns, rows }
+  return { columns: settleUnitPrices(columns), rows }
+}
+
+/**
+ * A "Price" or "Rate" column that sits beside a quantity column and another
+ * money column is the price of ONE litre or ONE item. Adding those prices up
+ * means nothing, and putting them in the grand total makes it too big, so such
+ * a column is kept as plain words: shown on every row, never added up.
+ */
+export function settleUnitPrices(columns: ParsedTable['columns']): ParsedTable['columns'] {
+  const isUnitPrice = (name: string) => /^(unit\s+)?(price|rate)\b/i.test(name.trim())
+  const hasQuantity = columns.some((column) => column.type === 'quantity')
+  const hasOtherMoney = columns.some((column) => column.type === 'amount' && !isUnitPrice(column.name))
+  if (!hasQuantity || !hasOtherMoney) return columns
+  return columns.map((column) =>
+    column.type === 'amount' && isUnitPrice(column.name) ? { ...column, type: 'text' as const } : column,
+  )
 }

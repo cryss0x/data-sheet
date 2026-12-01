@@ -43,6 +43,17 @@ back.
 PDF has your title at the top, the totals at the bottom and a page number on
 every page.
 
+**To bring in a file you already have.** Click **Import PDF or Excel** and pick
+the file. A PDF made by this app comes back as the same table. An Excel file
+(`.xlsx`) with headings and rows comes in as it is. A fuel supplier's monthly
+**ledger account** in Excel (the Mount Meru statement, for example) is turned
+into one row for every fuel sale - Date, Truck Number, Fuel Station, Litre,
+Price, Amount - with truck numbers tidied (`T680 EBU/0175` becomes `T680EBU`)
+and the opening balance, bank payments and closing balance left out. Before you
+press **Import document** the app shows the fuel total, checks it against the
+ledger's closing balance, and lists any truck number that looks mistyped so
+you can correct it afterwards. Nothing is changed without you seeing it.
+
 **To keep it safe.** Put the folder you chose in Google Drive, OneDrive or
 Dropbox and your documents follow you to the other computer. Click **Back up
 everything** on the home page for a single file you can keep as a spare.

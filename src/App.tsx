@@ -95,11 +95,13 @@ export default function App() {
     return openNewDocument(document)
   }
 
-  // ---------------------------------------------------------- importing a PDF
+  // ------------------------------------------------- importing a PDF or Excel
 
-  /** Asks for a PDF file on this computer, then shows what was found in it. */
-  const choosePdfToImport = async () => {
-    const file = await chooseFileToOpen('.pdf,application/pdf')
+  /** Asks for a PDF or Excel file on this computer, then shows what was found in it. */
+  const chooseFileToImport = async () => {
+    const file = await chooseFileToOpen(
+      '.pdf,.xlsx,.xls,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
     if (file) setImportFile(file)
   }
 
@@ -171,7 +173,7 @@ export default function App() {
             }
             onOpen={open}
             onCreate={() => setCreating(true)}
-            onImport={() => void choosePdfToImport()}
+            onImport={() => void chooseFileToImport()}
             onDelete={(id) => void store.deleteDocument(id)}
             onManageLists={() => setScreen('lists')}
             onBackup={store.backupEverything}
@@ -244,7 +246,12 @@ export default function App() {
       ) : null}
 
       {importFile ? (
-        <ImportDocumentDialog file={importFile} onImport={importDocument} onClose={() => setImportFile(null)} />
+        <ImportDocumentDialog
+          file={importFile}
+          knownTrucks={(store.lists.lists.find((list) => list.name === 'Trucks')?.items ?? []).map((item) => item.value)}
+          onImport={importDocument}
+          onClose={() => setImportFile(null)}
+        />
       ) : null}
     </div>
   )

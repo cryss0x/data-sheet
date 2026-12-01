@@ -37,6 +37,9 @@ database. **Your data stays on this computer.**
   with the money still added up underneath.
 - **Print and PDF.** Print on paper, or save a tidy PDF with the title, the
   totals and page numbers.
+- **Import PDF or Excel.** Bring a PDF back in as a table, or an Excel file -
+  including a fuel supplier's ledger account, which becomes one row per fuel
+  sale and is checked against the ledger's own closing balance.
 - **Keeps working offline.** Once it is installed, it opens and works with no
   internet, and keeps syncing to your folder whenever you are back online.
 
@@ -146,4 +149,7 @@ screen, one editor, one list screen. The interesting parts are:
 - `src/utils/totals.ts` - all the adding up, grouping, finding and sorting
 - `src/utils/links.ts` - filling one column from another
 - `src/pdf/exportPdf.ts` - the PDF report
+- `src/pdf/importPdf.ts`, `src/pdf/importTable.ts` - reading a PDF back into a table
+- `src/excel/readXlsx.ts` - reading an .xlsx file (no extra library needed)
+- `src/excel/importSheet.ts` - turning a sheet, or a fuel ledger, into rows
 - `scripts/check.mjs` - the automatic checks

@@ -657,5 +657,188 @@ if (process.env.ROUNDTRIP === '1') {
   await task.destroy()
 }
 
+/* ------------------------------ 14. a fuel supplier's ledger from Excel */
+
+section("14. Turning a fuel supplier's Excel ledger into one row per fuel sale")
+
+const { deflateRawSync } = await import('node:zlib')
+const { readXlsxSheet, excelSerialToIso, NotExcelError } = await import('../src/excel/readXlsx.ts')
+const { buildTableFromSheet, buildTableFromLedger, cleanTruckNumber, findLookalikeTrucks, sheetDateToIso } =
+  await import('../src/excel/importSheet.ts')
+const { settleUnitPrices } = await import('../src/pdf/importTable.ts')
+
+check('"T680 EBU/0175" is cleaned', cleanTruckNumber('T680 EBU/0175'), 'T680EBU')
+check('"T 537 EBR/204" is cleaned', cleanTruckNumber('T 537 EBR/204'), 'T537EBR')
+check('"t659egl" is cleaned', cleanTruckNumber(' t659egl '), 'T659EGL')
+check('Excel day 46327 is 1 November 2026', excelSerialToIso(46327), '2026-11-01')
+check('a date kept as a number is read', sheetDateToIso('46328'), '2026-11-02')
+check('a date kept as words is read', sheetDateToIso('1-Nov-26'), '2026-11-01')
+check(
+  'a truck used once, one letter from a busy truck, is pointed out',
+  findLookalikeTrucks(['T674EGL', 'T674EGL', 'T474EGL', 'T677EGL', 'T677EGL']),
+  [{ truck: 'T474EGL', looksLike: 'T674EGL' }],
+)
+check('two busy trucks one letter apart are left alone', findLookalikeTrucks(['T680EBU', 'T680EBU', 'T682EBU', 'T682EBU']), [])
+check('a truck in the saved list is never pointed out', findLookalikeTrucks(['T674EGL', 'T674EGL', 'T474EGL'], ['T474 EGL']), [])
+check(
+  'the saved list is used to spot a mistyped truck',
+  findLookalikeTrucks(['T219CFM'], ['T219 CFN']),
+  [{ truck: 'T219CFM', looksLike: 'T219CFN' }],
+)
+
+// A small ledger laid out exactly like the real one: the heading row, then
+// every sale spread over four lines, a payment, and the closing lines.
+const ledgerRows = [
+  ['Mount Meru Petroleum Ltd - Arusha'],
+  ['Kalptej Investment Limited'],
+  ['Ledger Account'],
+  ['1-Nov-26 to 27-Nov-26'],
+  ['Date', 'Particulars', '', '', '', 'Vch Type', 'Vch No.', 'Debit', 'Credit', 'Balance'],
+  ['46327', 'To', 'Opening Balance', '', '', '', '', '1000000'],
+  ['46328', 'To', 'Moshi 1 Fuel Sales -Sango', '', '', 'Retail Sales', '1021', '1624144', '', '2624144'],
+  ['', '', 'Diesel', '391.36', '4150', '1624144'],
+  ['', '', 'Moshi 1 -Sango', '1624144', 'Cr'],
+  ['', '', 'T537EBR'],
+  ['46328', 'To', 'Moshi 5 Fuel Sales -Same', '', '', 'Retail Sales', '131525', '1447600', '', '4071744'],
+  ['', '', 'Diesel', '350', '4136', '1447600'],
+  ['', '', 'Moshi 5 -Same', '1447600', 'Cr'],
+  ['', '', 'T680 EBU/0175'],
+  ['46338', 'By', 'CRDB- 0150034603900', '', '', 'Bank Receipt', '13561', '', '2000000', '2071744'],
+  ['46340', 'To', 'Dodoma 1 Fuel Sales', '', '', 'Retail Sales', '5700', '625050', '', '2696794'],
+  ['', '', 'Diesel', '150', '4167', '625050'],
+  ['', '', 'Dodoma 1', '625050', 'Cr'],
+  ['', '', 'T 680 EBU'],
+  ['46341', 'To', 'Magugu Fuel Sales', '', '', 'Retail Sales', '24650', '340080', '', '3036874'],
+  ['', '', 'Diesel', '80', '4251', '340080'],
+  ['', '', 'Magugu', '340080', 'Cr'],
+  ['', '', 'T680 EBV/204'],
+  ['', '', '5036874', '', '', '', '', '', '2000000'],
+  ['', 'By', 'Closing Balance', '', '', '', '', '', '3036874'],
+  ['', '', '5036874', '', '', '', '', '', '5036874'],
+]
+const ledger = buildTableFromSheet({ name: 'Ledger', rows: ledgerRows })
+check('the ledger gets the six headings', ledger.table.columns.map((column) => column.name), [
+  'Date',
+  'Truck Number',
+  'Fuel Station',
+  'Litre',
+  'Price',
+  'Amount',
+])
+check('litres are a quantity, the price is not added up, the amount is money', ledger.table.columns.map((column) => column.type), [
+  'date',
+  'text',
+  'text',
+  'quantity',
+  'text',
+  'amount',
+])
+check('every fuel sale is one row; balances and payments are left out', ledger.table.rows, [
+  ['2026-11-02', 'T537EBR', 'Moshi 1 Fuel Sales -Sango', '391.36', '4150', '1624144'],
+  ['2026-11-02', 'T680EBU', 'Moshi 5 Fuel Sales -Same', '350', '4136', '1447600'],
+  ['2026-11-14', 'T680EBU', 'Dodoma 1 Fuel Sales', '150', '4167', '625050'],
+  ['2026-11-15', 'T680EBV', 'Magugu Fuel Sales', '80', '4251', '340080'],
+])
+check('the title names the month and the company', ledger.title, 'TOTAL FUEL EXPENSES FOR NOVEMBER - KALPTEJ INVESTMENT LTD')
+check('the ledger is checked against its closing balance', ledger.notes.some((note) => note.includes('No sale is missing')), true)
+check('what was left out is said', ledger.notes.some((note) => note.includes('Opening Balance (1,000,000)') && note.includes('Closing Balance')), true)
+check('the mistyped truck is pointed out, and nothing else', ledger.warnings.length === 1 && ledger.warnings[0].includes('T680EBV') && ledger.warnings[0].includes('T680EBU'), true)
+
+const ledgerColumns = ledger.table.columns.map((column, index) => ({ id: `c${index}`, name: column.name, type: column.type }))
+const ledgerDocRows = ledger.table.rows.map((cells) => row(Object.fromEntries(cells.map((value, index) => [`c${index}`, value]))))
+const ledgerTotals = calculateTotals(ledgerColumns, ledgerDocRows)
+check('the grand total is the fuel money only - prices are not in it', ledgerTotals.grandTotal, 4036874)
+check('the litres are added up', ledgerTotals.perColumn.c3, 971.36)
+check('the price column has no total', ledgerTotals.perColumn.c4, null)
+
+// A sale missing from the sheet no longer agrees with the closing balance.
+const brokenLedger = buildTableFromSheet({ name: 'Ledger', rows: ledgerRows.filter((_, index) => index < 10 || index > 13) })
+check('a missing sale is noticed', brokenLedger.warnings.some((warning) => warning.includes('does not add up')), true)
+
+check('a sheet that is not a ledger is not read as one', buildTableFromLedger({ name: 'S', rows: [['Date', 'Truck'], ['2026-01-01', 'T1']] }), null)
+const plainSheet = buildTableFromSheet({
+  name: 'S',
+  rows: [['FUEL FOR MAY'], [], ['Date', 'Truck Number', 'Litre', 'Price', 'Amount'], ['2026-05-01', 'T537EBR', '100', '4000', '400000'], ['2026-05-02', 'T537EBR', '50', '4000', '200000']],
+})
+check('a plain sheet keeps its headings', plainSheet.table.columns.map((column) => `${column.name}:${column.type}`), [
+  'Date:date',
+  'Truck Number:text',
+  'Litre:quantity',
+  'Price:text',
+  'Amount:amount',
+])
+check('a plain sheet keeps its rows', plainSheet.table.rows.length, 2)
+check('the line above the headings is the title', plainSheet.title, 'FUEL FOR MAY')
+check(
+  'a price column with no quantity beside it stays money',
+  settleUnitPrices([{ name: 'Item', type: 'text' }, { name: 'Price', type: 'amount' }]).map((column) => column.type),
+  ['text', 'amount'],
+)
+
+// A real (tiny) .xlsx file, built here, to prove the file reader itself.
+function makeZip(files) {
+  const parts = []
+  const directory = []
+  let offset = 0
+  for (const [name, text, packed] of files) {
+    const nameBytes = Buffer.from(name)
+    const raw = Buffer.from(text)
+    const data = packed ? deflateRawSync(raw) : raw
+    const local = Buffer.alloc(30)
+    local.writeUInt32LE(0x04034b50, 0)
+    local.writeUInt16LE(packed ? 8 : 0, 8)
+    local.writeUInt32LE(data.length, 18)
+    local.writeUInt32LE(raw.length, 22)
+    local.writeUInt16LE(nameBytes.length, 26)
+    const central = Buffer.alloc(46)
+    central.writeUInt32LE(0x02014b50, 0)
+    central.writeUInt16LE(packed ? 8 : 0, 10)
+    central.writeUInt32LE(data.length, 20)
+    central.writeUInt32LE(raw.length, 24)
+    central.writeUInt16LE(nameBytes.length, 28)
+    central.writeUInt32LE(offset, 42)
+    parts.push(local, nameBytes, data)
+    directory.push(central, nameBytes)
+    offset += 30 + nameBytes.length + data.length
+  }
+  const directoryBytes = Buffer.concat(directory)
+  const end = Buffer.alloc(22)
+  end.writeUInt32LE(0x06054b50, 0)
+  end.writeUInt16LE(files.length, 8)
+  end.writeUInt16LE(files.length, 10)
+  end.writeUInt32LE(directoryBytes.length, 12)
+  end.writeUInt32LE(offset, 16)
+  const all = Buffer.concat([...parts, directoryBytes, end])
+  return all.buffer.slice(all.byteOffset, all.byteOffset + all.byteLength)
+}
+const tinyXlsx = makeZip([
+  ['xl/workbook.xml', '<workbook><sheets><sheet name="Fuel &amp; Oil" sheetId="1" r:id="rId7"/></sheets></workbook>', true],
+  ['xl/_rels/workbook.xml.rels', '<Relationships><Relationship Id="rId7" Target="worksheets/data.xml"/></Relationships>', false],
+  ['xl/styles.xml', '<styleSheet><cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>', true],
+  ['xl/sharedStrings.xml', '<sst><si><t>Date</t></si><si><r><t>Truck</t></r><r><t xml:space="preserve"> Number</t></r></si><si><t>T680 EBU/0175_x000D_\n</t></si></sst>', true],
+  [
+    'xl/worksheets/data.xml',
+    '<worksheet><cols><col min="1" max="1"/></cols><sheetData>' +
+      '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="D1" t="inlineStr"><is><t>Litre</t></is></c></row>' +
+      '<row r="3"><c r="A3" s="1"><v>46328</v></c><c r="B3" t="s"><v>2</v></c><c r="C3" s="0"/><c r="D3"><v>391.36000000000001</v></c></row>' +
+      '</sheetData></worksheet>',
+    true,
+  ],
+])
+const tinySheet = await readXlsxSheet(tinyXlsx)
+check('the sheet name is read', tinySheet.name, 'Fuel & Oil')
+check('the boxes of a real .xlsx file are read, each in its own place', tinySheet.rows, [
+  ['Date', 'Truck Number', '', 'Litre'],
+  [],
+  ['2026-11-02', 'T680 EBU/0175', '', '391.36'],
+])
+let notExcel = false
+try {
+  await readXlsxSheet(new TextEncoder().encode('this is not an Excel file at all').buffer)
+} catch (error) {
+  notExcel = error instanceof NotExcelError
+}
+check('a file that is not Excel is refused politely', notExcel, true)
+
 console.log(`\n${passed} checks passed, ${failed} failed.`)
 if (failed > 0) process.exit(1)

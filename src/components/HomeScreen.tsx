@@ -94,7 +94,7 @@ export function HomeScreen({
             + New document
           </Button>
           <Button big full onClick={onImport}>
-            Import PDF
+            Import PDF or Excel
           </Button>
         </div>
         <div className="sm:w-72">

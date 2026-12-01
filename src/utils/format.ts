@@ -127,5 +127,5 @@ export function plural(count: number, word: string): string {
 
 /** Turns a file name into a title, for files dropped in from outside. */
 export function titleFromFileName(fileName: string): string {
-  return fileName.replace(/\.(json|pdf)$/i, '').replace(/\s*\(\d+\)$/, '')
+  return fileName.replace(/\.(json|pdf|xlsx)$/i, '').replace(/\s*\(\d+\)$/, '')
 }
