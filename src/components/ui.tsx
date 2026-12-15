@@ -221,11 +221,13 @@ export function Modal({
   children,
   onClose,
   wide = false,
+  center = false,
 }: {
   title: string
   children: ReactNode
   onClose: () => void
   wide?: boolean
+  center?: boolean
 }) {
   // Pressing Escape closes the window, like everywhere else in Windows.
   useEffect(() => {
@@ -237,9 +239,15 @@ export function Modal({
   }, [onClose])
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/50 p-4 sm:p-8">
+    <div
+      className={`fixed inset-0 z-50 flex justify-center overflow-y-auto bg-slate-900/50 p-4 sm:p-8 ${
+        center ? 'items-center' : 'items-start'
+      }`}
+    >
       <div
-        className={`w-full ${wide ? 'max-w-4xl' : 'max-w-2xl'} rounded-2xl bg-white shadow-2xl`}
+        className={`w-full ${wide ? 'max-w-4xl' : 'max-w-2xl'} ${
+          center ? 'my-auto' : ''
+        } rounded-2xl bg-white shadow-2xl`}
         role="dialog"
         aria-modal="true"
         aria-label={title}
@@ -276,7 +284,7 @@ export function ConfirmDialog({
   onCancel: () => void
 }) {
   return (
-    <Modal title={title} onClose={onCancel}>
+    <Modal title={title} onClose={onCancel} center>
       <p className="mb-6 text-base text-ink-700">{message}</p>
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
         <Button onClick={onCancel}>No, keep it</Button>

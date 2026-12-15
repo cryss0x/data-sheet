@@ -11,7 +11,7 @@
 
 import { useMemo, useState } from 'react'
 import { PRIVACY_NOTE } from '../constants'
-import type { ListsFile, Row, SheetDocument, SheetSettings } from '../types'
+import type { DeletedRow, ListsFile, Row, SheetDocument, SheetSettings } from '../types'
 import { formatNumber, plural } from '../utils/format'
 import { applyLinks } from '../utils/links'
 import { calculateGroups, calculateTotals, filterRows, sortRows } from '../utils/totals'
@@ -36,8 +36,8 @@ export function EditorScreen({
   onChangeSubtitle,
   onAddRow,
   onUpdateRow,
-  onDeleteRow,
-  onUndoDeleteRow,
+  onDeleteRows,
+  onUndoDeleteRows,
   onDuplicateRow,
   onSetColumns,
   onSetSettings,
@@ -60,8 +60,8 @@ export function EditorScreen({
   onChangeSubtitle: (subtitle: string) => void
   onAddRow: (row: Row) => void
   onUpdateRow: (rowId: string, values: Row['values']) => void
-  onDeleteRow: (rowId: string) => { row: Row; index: number } | null
-  onUndoDeleteRow: (row: Row, index: number) => void
+  onDeleteRows: (rowIds: string[]) => DeletedRow[]
+  onUndoDeleteRows: (rows: DeletedRow[]) => void
   onDuplicateRow: (rowId: string) => void
   onSetColumns: (columns: SheetDocument['columns']) => void
   onSetSettings: (settings: Partial<SheetSettings>) => void
@@ -77,9 +77,10 @@ export function EditorScreen({
 
   const [showDesigner, setShowDesigner] = useState(false)
   const [showVersions, setShowVersions] = useState(false)
-  const [askingDeleteRow, setAskingDeleteRow] = useState<Row | null>(null)
+  const [pendingDeleteIds, setPendingDeleteIds] = useState<string[] | null>(null)
+  const [selectedRowIds, setSelectedRowIds] = useState<string[]>([])
   const [askingDeleteDocument, setAskingDeleteDocument] = useState(false)
-  const [lastDeleted, setLastDeleted] = useState<{ row: Row; index: number } | null>(null)
+  const [lastDeleted, setLastDeleted] = useState<DeletedRow[]>([])
   const [filters, setFilters] = useState<RowFilter[]>([])
   const [showNote, setShowNote] = useState(false)
   const [printing, setPrinting] = useState(false)
@@ -100,6 +101,8 @@ export function EditorScreen({
 
   const totals = useMemo(() => calculateTotals(columns, visibleRows), [columns, visibleRows])
 
+  const selectedVisibleIds = visibleRows.map((row) => row.id).filter((id) => selectedRowIds.includes(id))
+
   // Only the columns that make sense to filter by (drop-down columns).
   const filterableColumns = columns.filter((column) => column.type === 'pick' || column.type === 'multi')
 
@@ -117,6 +120,29 @@ export function EditorScreen({
     const values = { ...row.values, [columnId]: value }
     const linked = applyLinks({ columns, lists, changedColumnId: columnId, values })
     onUpdateRow(row.id, linked)
+  }
+
+  const toggleRow = (rowId: string) => {
+    setSelectedRowIds((current) =>
+      current.includes(rowId) ? current.filter((id) => id !== rowId) : [...current, rowId],
+    )
+  }
+
+  const toggleAllRows = (checked: boolean) => {
+    const visibleIds = visibleRows.map((row) => row.id)
+    setSelectedRowIds((current) =>
+      checked
+        ? Array.from(new Set([...current, ...visibleIds]))
+        : current.filter((id) => !visibleIds.includes(id)),
+    )
+  }
+
+  const confirmDeleteRows = () => {
+    if (!pendingDeleteIds || pendingDeleteIds.length === 0) return
+    const removed = onDeleteRows(pendingDeleteIds)
+    setLastDeleted(removed)
+    setSelectedRowIds((current) => current.filter((id) => !pendingDeleteIds.includes(id)))
+    setPendingDeleteIds(null)
   }
 
   const filtered = filters.some((filter) => filter.value !== '') || settings.sortMode !== 'none'
@@ -202,23 +228,15 @@ export function EditorScreen({
           </div>
         ) : null}
 
-        {askingDeleteRow ? (
-          <div className="mb-4 rounded-xl border-2 border-amber-300 bg-amber-50 p-3">
-            <p className="text-sm font-bold text-amber-900">Delete this row?</p>
-            <p className="mt-0.5 text-sm text-amber-900">
-              It will be removed from the table. You can put it back straight afterwards with “Undo”.
+        {selectedVisibleIds.length > 0 ? (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-brand-200 bg-brand-50 p-3">
+            <p className="text-sm font-bold text-brand-900">
+              {plural(selectedVisibleIds.length, 'row')} selected
             </p>
-            <div className="mt-2 flex gap-2">
-              <Button onClick={() => setAskingDeleteRow(null)}>No, keep it</Button>
-              <Button
-                kind="danger"
-                onClick={() => {
-                  const removed = onDeleteRow(askingDeleteRow.id)
-                  setAskingDeleteRow(null)
-                  setLastDeleted(removed)
-                }}
-              >
-                Yes, delete the row
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => setSelectedRowIds([])}>Clear selection</Button>
+              <Button kind="danger" onClick={() => setPendingDeleteIds(selectedVisibleIds)}>
+                Delete selected rows
               </Button>
             </div>
           </div>
@@ -327,24 +345,23 @@ export function EditorScreen({
           totals={totals}
           settings={settings}
           lists={lists}
+          selectedRowIds={selectedVisibleIds}
           onChangeCell={(rowId, columnId, value) => {
             const row = rows.find((item) => item.id === rowId)
             if (!row) return
             handleCellChange(row, columnId, value)
           }}
           onCreateListValue={onCreateListValue}
+          onToggleRow={toggleRow}
+          onToggleAll={toggleAllRows}
           onDuplicateRow={onDuplicateRow}
-          onDeleteRow={(rowId) => {
-            const row = rows.find((item) => item.id === rowId)
-            if (row) setAskingDeleteRow(row)
-          }}
+          onDeleteRow={(rowId) => setPendingDeleteIds([rowId])}
           onEditRow={() => undefined}
           onUndoDelete={() => {
-            if (!lastDeleted) return
-            onUndoDeleteRow(lastDeleted.row, lastDeleted.index)
-            setLastDeleted(null)
+            onUndoDeleteRows(lastDeleted)
+            setLastDeleted([])
           }}
-          lastDeleted={lastDeleted}
+          deletedRows={lastDeleted}
         />
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
@@ -387,6 +404,16 @@ export function EditorScreen({
           onRestore={onRestoreVersion}
           onKeepThisVersion={onSaveVersionNow}
           onClose={() => setShowVersions(false)}
+        />
+      ) : null}
+
+      {pendingDeleteIds ? (
+        <ConfirmDialog
+          title={`Delete ${plural(pendingDeleteIds.length, 'row')}?`}
+          message="The selected rows will be removed from the table. You can put them back straight afterwards with “Undo”."
+          confirmWord={pendingDeleteIds.length === 1 ? 'Delete it' : 'Delete them'}
+          onCancel={() => setPendingDeleteIds(null)}
+          onConfirm={confirmDeleteRows}
         />
       ) : null}
 

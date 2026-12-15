@@ -12,12 +12,40 @@
  *   all the money.
  */
 
-import { useRef } from 'react'
-import type { CellValue, Column, ListsFile, Row, SheetSettings } from '../types'
-import { formatNumber } from '../utils/format'
+import { useEffect, useRef } from 'react'
+import type { CellValue, Column, DeletedRow, ListsFile, Row, SheetSettings } from '../types'
+import { formatNumber, plural } from '../utils/format'
 import type { GroupInfo, TotalsResult } from '../utils/totals'
 import { totalsCellText } from '../utils/totals'
 import { CellEditor } from './CellInputs'
+
+function SelectAllCheckbox({
+  checked,
+  indeterminate,
+  onChange,
+}: {
+  checked: boolean
+  indeterminate: boolean
+  onChange: (checked: boolean) => void
+}) {
+  const ref = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = indeterminate
+  }, [indeterminate])
+
+  return (
+    <input
+      ref={ref}
+      type="checkbox"
+      checked={checked}
+      onChange={(event) => onChange(event.target.checked)}
+      aria-label="Select all rows"
+      title="Select all rows"
+      className="h-5 w-5 accent-brand-700"
+    />
+  )
+}
 
 export function DataTable({
   columns,
@@ -26,13 +54,16 @@ export function DataTable({
   totals,
   settings,
   lists,
+  selectedRowIds,
   onChangeCell,
   onCreateListValue,
+  onToggleRow,
+  onToggleAll,
   onDuplicateRow,
   onDeleteRow,
   onEditRow,
   onUndoDelete,
-  lastDeleted,
+  deletedRows,
 }: {
   columns: Column[]
   rows: Row[]
@@ -40,13 +71,16 @@ export function DataTable({
   totals: TotalsResult
   settings: SheetSettings
   lists: ListsFile
+  selectedRowIds: string[]
   onChangeCell: (rowId: string, columnId: string, value: CellValue) => void
   onCreateListValue: (listName: string, value: string) => void
+  onToggleRow: (rowId: string) => void
+  onToggleAll: (checked: boolean) => void
   onDuplicateRow: (rowId: string) => void
   onDeleteRow: (rowId: string) => void
   onEditRow: (rowId: string) => void
   onUndoDelete: () => void
-  lastDeleted: { row: Row; index: number } | null
+  deletedRows: DeletedRow[]
 }) {
   const rowRefs = useRef<Record<string, HTMLTableRowElement | null>>({})
 
@@ -58,6 +92,9 @@ export function DataTable({
     const element = rowRefs.current[rowId]?.querySelector<HTMLElement>('input, select, button')
     element?.focus()
   }
+
+  const allSelected = rows.length > 0 && selectedRowIds.length === rows.length
+  const someSelected = selectedRowIds.length > 0 && !allSelected
 
   // Which cells are covered by a cell that was stretched over them from above.
   const covered = (rowIndex: number, columnId: string) => {
@@ -75,6 +112,9 @@ export function DataTable({
       <table className="w-full border-collapse text-sm">
         <thead>
           <tr className="bg-brand-700 text-white">
+            <th scope="col" className="w-10 border border-brand-800 px-2 py-2.5 text-center">
+              <SelectAllCheckbox checked={allSelected} indeterminate={someSelected} onChange={onToggleAll} />
+            </th>
             {columns.map((column) => (
               <th
                 key={column.id}
@@ -93,7 +133,7 @@ export function DataTable({
         <tbody>
           {rows.length === 0 ? (
             <tr>
-              <td colSpan={columns.length + 1} className="px-4 py-10 text-center text-ink-500">
+              <td colSpan={columns.length + 2} className="px-4 py-10 text-center text-ink-500">
                 Nothing here yet. Use the boxes above to add your first row.
               </td>
             </tr>
@@ -107,8 +147,23 @@ export function DataTable({
                 ref={(element) => {
                   rowRefs.current[row.id] = element
                 }}
-                className={rowIndex % 2 === 1 ? 'bg-slate-50' : 'bg-white'}
+                className={
+                  selectedRowIds.includes(row.id)
+                    ? 'bg-brand-50'
+                    : rowIndex % 2 === 1
+                      ? 'bg-slate-50'
+                      : 'bg-white'
+                }
               >
+                <td className="border border-slate-200 px-2 py-1 text-center align-middle">
+                  <input
+                    type="checkbox"
+                    checked={selectedRowIds.includes(row.id)}
+                    onChange={() => onToggleRow(row.id)}
+                    aria-label={`Select row ${rowIndex + 1}`}
+                    className="h-5 w-5 accent-brand-700"
+                  />
+                </td>
                 {columns.map((column) => {
                   if (covered(rowIndex, column.id)) return null
                   const span = settings.groupRows ? (info[column.id] ?? 1) : 1
@@ -170,11 +225,12 @@ export function DataTable({
           <tfoot>
             {/* The bar that names the column totals. */}
             <tr className="bg-slate-200">
-              <td colSpan={columns.length + 1} className="border border-slate-300 px-3 py-2 text-center text-xs font-black tracking-widest text-ink-900">
+              <td colSpan={columns.length + 2} className="border border-slate-300 px-3 py-2 text-center text-xs font-black tracking-widest text-ink-900">
                 TOTALS PER COLUMN
               </td>
             </tr>
             <tr className="bg-white">
+              <td className="border border-slate-300" />
               {columns.map((column) => (
                 <td
                   key={column.id}
@@ -191,14 +247,14 @@ export function DataTable({
             </tr>
 
             <tr className="bg-brand-700 text-white">
-              <td colSpan={columns.length + 1} className="border border-brand-800 px-3 py-3 text-center text-sm font-black tracking-widest">
+              <td colSpan={columns.length + 2} className="border border-brand-800 px-3 py-3 text-center text-sm font-black tracking-widest">
                 GRAND TOTAL&nbsp;&nbsp;{formatNumber(totals.grandTotal)}
               </td>
             </tr>
 
             {settings.showRowCount ? (
               <tr className="bg-slate-100">
-                <td colSpan={columns.length + 1} className="border border-slate-300 px-3 py-2 text-center text-xs font-semibold text-ink-700">
+                <td colSpan={columns.length + 2} className="border border-slate-300 px-3 py-2 text-center text-xs font-semibold text-ink-700">
                   ROWS WITH DETAILS: {formatNumber(totals.filledRowCount)} of {formatNumber(totals.visibleRowCount)} shown
                 </td>
               </tr>
@@ -214,9 +270,11 @@ export function DataTable({
         </p>
       ) : null}
 
-      {lastDeleted ? (
+      {deletedRows.length > 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-amber-50 px-4 py-3">
-          <span className="text-sm text-ink-700">One row was deleted.</span>
+          <span className="text-sm text-ink-700">
+            {plural(deletedRows.length, 'row')} {deletedRows.length === 1 ? 'was' : 'were'} deleted.
+          </span>
           <button
             type="button"
             onClick={onUndoDelete}

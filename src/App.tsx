@@ -208,8 +208,8 @@ export default function App() {
             }
             onAddRow={(row) => store.addRow(openDocument.id, row)}
             onUpdateRow={(rowId, values) => store.updateRow(openDocument.id, rowId, values)}
-            onDeleteRow={(rowId) => store.deleteRow(openDocument.id, rowId)}
-            onUndoDeleteRow={(row, index) => store.undoDeleteRow(openDocument.id, row, index)}
+            onDeleteRows={(rowIds) => store.deleteRows(openDocument.id, rowIds)}
+            onUndoDeleteRows={(rows) => store.undoDeleteRows(openDocument.id, rows)}
             onDuplicateRow={(rowId) => store.duplicateRow(openDocument.id, rowId)}
             onSetColumns={(columns) => store.setColumns(openDocument.id, columns)}
             onSetSettings={(settings) => store.setSettings(openDocument.id, settings)}

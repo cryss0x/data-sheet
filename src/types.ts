@@ -55,6 +55,12 @@ export interface Row {
   values: Record<string, CellValue>
 }
 
+/** A row that was deleted, kept so it can be put back with Undo. */
+export interface DeletedRow {
+  row: Row
+  index: number
+}
+
 export interface SheetSettings {
   /** Show repeated values (SN, Driver, Truck) only once, merged down the group. */
   groupRows: boolean

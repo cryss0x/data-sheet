@@ -26,7 +26,16 @@ import { LocalStore } from '../storage/localStore'
 import { readLocalDocument, writeLocalDocument, writeLocalLists } from '../storage/idb'
 import type { Store, StoredDocument } from '../storage/types'
 import { friendlyError, supportsFolders } from '../storage/types'
-import type { Column, DocumentVersion, ListsFile, Row, SaveState, SheetDocument, StorageMode } from '../types'
+import type {
+  Column,
+  DeletedRow,
+  DocumentVersion,
+  ListsFile,
+  Row,
+  SaveState,
+  SheetDocument,
+  StorageMode,
+} from '../types'
 import {
   backupFileName,
   buildBackupFile,
@@ -82,8 +91,8 @@ export interface AppStore {
   updateDocument: (id: string, change: (document: SheetDocument) => SheetDocument) => void
   addRow: (id: string, row: Row) => void
   updateRow: (id: string, rowId: string, values: Row['values']) => void
-  deleteRow: (id: string, rowId: string) => { row: Row; index: number } | null
-  undoDeleteRow: (id: string, row: Row, index: number) => void
+  deleteRows: (id: string, rowIds: string[]) => DeletedRow[]
+  undoDeleteRows: (id: string, rows: DeletedRow[]) => void
   duplicateRow: (id: string, rowId: string) => void
   setColumns: (id: string, columns: Column[]) => void
   setSettings: (id: string, settings: Partial<SheetDocument['settings']>) => void
@@ -278,28 +287,30 @@ export function useAppStore(): AppStore {
     [changeDocument],
   )
 
-  /** Removes a row and hands it back, so it can be put back with Undo. */
-  const deleteRow = useCallback(
-    (id: string, rowId: string) => {
+  /** Removes one or more rows and hands them back, so Undo can put them back. */
+  const deleteRows = useCallback(
+    (id: string, rowIds: string[]) => {
       const document = documentsRef.current.find((item) => item.id === id)
-      if (!document) return null
-      const index = document.rows.findIndex((row) => row.id === rowId)
-      if (index < 0) return null
-      const row = document.rows[index]
+      if (!document) return []
+      const ids = new Set(rowIds)
+      const removed = document.rows.flatMap((row, index) => (ids.has(row.id) ? [{ row, index }] : []))
+      if (removed.length === 0) return []
       changeDocument(id, (current) => ({
         ...current,
-        rows: current.rows.filter((item) => item.id !== rowId),
+        rows: current.rows.filter((row) => !ids.has(row.id)),
       }))
-      return { row, index }
+      return removed
     },
     [changeDocument],
   )
 
-  const undoDeleteRow = useCallback(
-    (id: string, row: Row, index: number) => {
+  const undoDeleteRows = useCallback(
+    (id: string, removed: DeletedRow[]) => {
       changeDocument(id, (document) => {
         const rows = [...document.rows]
-        rows.splice(Math.max(0, Math.min(index, rows.length)), 0, row)
+        for (const { row, index } of [...removed].sort((a, b) => a.index - b.index)) {
+          rows.splice(Math.max(0, Math.min(index, rows.length)), 0, row)
+        }
         return { ...document, rows }
       })
     },
@@ -775,8 +786,8 @@ export function useAppStore(): AppStore {
     updateDocument,
     addRow,
     updateRow,
-    deleteRow,
-    undoDeleteRow,
+    deleteRows,
+    undoDeleteRows,
     duplicateRow,
     setColumns,
     setSettings,
