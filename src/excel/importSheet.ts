@@ -41,6 +41,29 @@ export interface SheetImport {
   notes: string[]
   /** Things a person should look at, e.g. a truck number that looks mistyped. */
   warnings: string[]
+  /** Other ways to read the same sheet, when more than one is useful. */
+  options?: { key: string; label: string; help: string; table: ParsedTable }[]
+}
+
+/** A table made of every nonempty row, used when a ledger has no fuel sales. */
+export function buildTableFromRawSheet(sheet: XlsxSheet): SheetImport {
+  const rows = sheet.rows.filter((row) => row.some((text) => text.trim() !== ''))
+  if (rows.length === 0) {
+    throw new NoTableError('This Excel file is empty, so there is nothing to import.')
+  }
+  const width = Math.max(...rows.map((row) => row.length))
+  const columns = Array.from({ length: width }, (_, index) => `Column ${index + 1}`)
+  const table: ParsedTable = {
+    columns: columns.map((name) => ({ name, type: 'text' as const })),
+    rows: rows.map((row) => Array.from({ length: width }, (_, index) => cell(row, index))),
+  }
+  const titleRow = rows[0].filter((text) => text.trim() !== '')
+  return {
+    table,
+    title: titleRow.length === 1 ? titleRow[0].trim() : '',
+    notes: ['No heading row was found, so the file was copied column by column. You can change the headings after importing.'],
+    warnings: [],
+  }
 }
 
 const MONTHS = [
@@ -97,7 +120,13 @@ export function sheetDateToIso(text: string): string {
  * The part after the slash is the supplier's own slip number, so it is dropped.
  */
 export function cleanTruckNumber(text: string): string {
-  return text.split('/')[0].replace(/\s+/g, '').toUpperCase()
+  const upper = text.toUpperCase()
+  const withLetters = upper.split('/')[0].replace(/\s+/g, '').replace(/[^A-Z0-9]/g, '')
+  // A slip number may follow the truck ("T717EGL 650BD2766499/650..."):
+  // take the first truck number in it, and add T when it was left out.
+  const match = /T?\d{3}[A-Z]{3}/.exec(withLetters)
+  if (!match) return withLetters
+  return match[0].startsWith('T') ? match[0] : `T${match[0]}`
 }
 
 const looksLikeTruck = (truck: string): boolean => /^T\d{3}[A-Z]{3}$/.test(truck)
@@ -228,8 +257,9 @@ export function buildTableFromLedger(sheet: XlsxSheet, knownTrucks: string[] = [
     const side = cell(row, at.side)
     const name = cell(row, at.name)
 
-    if (/^(to|by)$/i.test(side)) {
-      // A new entry: "To" something bought, or "By" something paid.
+    if (/^(to|by|cr|dr)$/i.test(side)) {
+      // A new entry: "To" something bought, or "By" something paid. Some
+      // suppliers write "Cr"/"Dr" in the same box instead.
       current = {
         date: sheetDateToIso(cell(row, at.date)),
         side,
@@ -274,9 +304,14 @@ export function buildTableFromLedger(sheet: XlsxSheet, knownTrucks: string[] = [
     const isSale = entry.items.length > 0
     if (!isSale) {
       const amount = entry.debit !== 0 ? entry.debit : entry.credit
-      if (/opening balance/i.test(entry.name)) opening = entry.debit - entry.credit
+      // A "Cr Opening Balance" is written in the credit column by some
+      // suppliers, while a "To Opening Balance" is written in the debit one.
+      if (/opening balance/i.test(entry.name)) {
+        opening = /^(cr|by)$/i.test(entry.side) ? entry.credit - entry.debit : entry.debit - entry.credit
+      }
       else if (/closing balance/i.test(entry.name)) closing = entry.credit - entry.debit
-      else paid += entry.credit - entry.debit
+      else if (/^(by|dr)$/i.test(entry.side)) paid += entry.credit - entry.debit
+      else paid -= entry.debit
       skipped.push(`${entry.name} (${formatNumber(amount)})`)
       continue
     }
@@ -311,11 +346,21 @@ export function buildTableFromLedger(sheet: XlsxSheet, knownTrucks: string[] = [
       )
     }
     fuelTotal += itemsTotal
-    fuelDebits += entry.debit !== 0 ? entry.debit : itemsTotal
+    fuelDebits += entry.debit !== 0 || /^(to|cr)$/i.test(entry.side) ? (entry.debit !== 0 ? entry.debit : itemsTotal) : 0
   }
 
   if (tableRows.length === 0) {
-    throw new NoTableError('This ledger has no fuel sales in it, so there are no rows to import.')
+    // The sheet is laid out like a ledger, but has no fuel lines. Do not fail:
+    // offer the columns that really are in the file, so a person can still
+    // import whatever this ledger does contain.
+    let fallback: SheetImport
+    try {
+      fallback = buildTableFromPlainSheet(sheet)
+    } catch {
+      fallback = buildTableFromRawSheet(sheet)
+    }
+    fallback.notes.unshift('No fuel sales were found in this ledger. Showing the columns that are in the file instead.')
+    return fallback
   }
 
   for (const pair of findLookalikeTrucks(

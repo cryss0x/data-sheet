@@ -18,6 +18,7 @@ export function HomeScreen({
   foldersSupported,
   onOpen,
   onCreate,
+  onNextMonth,
   onImport,
   onDelete,
   onManageLists,
@@ -32,6 +33,7 @@ export function HomeScreen({
   foldersSupported: boolean
   onOpen: (id: string) => void
   onCreate: () => void
+  onNextMonth: (document: SheetDocument) => void
   onImport: () => void
   onDelete: (id: string) => void
   onManageLists: () => void
@@ -135,6 +137,9 @@ export function HomeScreen({
                 <div className="flex shrink-0 flex-wrap gap-2">
                   <Button kind="primary" onClick={() => onOpen(document.id)}>
                     Open
+                  </Button>
+                  <Button title="Copy the columns into a new document for the next month" onClick={() => onNextMonth(document)}>
+                    Next month
                   </Button>
                   <Button kind="danger" onClick={() => setAskingDelete(document)}>
                     Delete

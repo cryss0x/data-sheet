@@ -30,6 +30,8 @@ const PREVIEW_ROWS = 6
 /** What was found in the chosen file, whichever kind of file it is. */
 interface ImportResult {
   table: ParsedTable
+  /** Other ways to read the same file, when the first reading is not the only one. */
+  options?: { key: string; label: string; help: string; table: ParsedTable }[]
   /** A title found in the file. Empty when the file name is the best guess. */
   title: string
   /** Where it was found, e.g. "3 pages of the file". */
@@ -77,6 +79,7 @@ export function ImportDocumentDialog({
   const [status, setStatus] = useState<'reading' | 'ready' | 'error'>('reading')
   const [message, setMessage] = useState('')
   const [result, setResult] = useState<ImportResult | null>(null)
+  const [optionKey, setOptionKey] = useState('')
   const [title, setTitle] = useState('')
   const [importing, setImporting] = useState(false)
 
@@ -88,6 +91,7 @@ export function ImportDocumentDialog({
         const found = await readFile(file, knownTrucks)
         if (cancelled) return
         setResult(found)
+        setOptionKey(found.options?.[0]?.key ?? '')
         setTitle(found.title !== '' ? found.title.slice(0, 120) : titleFromFileName(file.name))
         setStatus('ready')
       } catch (error) {
@@ -107,19 +111,21 @@ export function ImportDocumentDialog({
   }, [file])
 
   const trimmed = title.trim()
-  const preview = result ? result.table.rows.slice(0, PREVIEW_ROWS) : []
+  const shownTable =
+    result?.options?.find((option) => option.key === optionKey)?.table ?? result?.table ?? null
+  const preview = shownTable ? shownTable.rows.slice(0, PREVIEW_ROWS) : []
 
   const importIt = async () => {
     if (!result || trimmed === '') return
     setImporting(true)
     try {
       const now = new Date().toISOString()
-      const columns: Column[] = result.table.columns.map((column) => ({
+      const columns: Column[] = (shownTable ?? result.table).columns.map((column) => ({
         id: newId('col'),
         name: column.name,
         type: column.type,
       }))
-      const rows: Row[] = result.table.rows.map((cells) => {
+      const rows: Row[] = (shownTable ?? result.table).rows.map((cells) => {
         const values: Row['values'] = {}
         columns.forEach((column, index) => {
           values[column.id] = cells[index] ?? ''
@@ -171,16 +177,39 @@ export function ImportDocumentDialog({
           <p className="mb-1 block text-sm font-bold">What is this document called?</p>
           <TextField value={title} onChange={setTitle} ariaLabel="Document title" autoFocus />
           <p className="mt-2 text-sm text-ink-500">
-            {plural(result.table.columns.length, 'column')} and {plural(result.table.rows.length, 'row')} were
-            found in {result.foundIn}. This name is also used for the file in
+            {plural(shownTable?.columns.length ?? 0, 'column')} and {plural(shownTable?.rows.length ?? 0, 'row')}{' '}
+            were found in {result.foundIn}. This name is also used for the file in
             your folder.
           </p>
+
+          {result.options && result.options.length > 0 ? (
+            <div className="mt-4">
+              <p className="mb-2 text-sm font-bold">How should this file be read?</p>
+              <div className="space-y-2">
+                {result.options.map((option) => (
+                  <button
+                    key={option.key}
+                    type="button"
+                    onClick={() => setOptionKey(option.key)}
+                    className={`block w-full rounded-xl border-2 p-3 text-left ${
+                      optionKey === option.key
+                        ? 'border-brand-600 bg-brand-50'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    <span className="block font-bold text-ink-900">{option.label}</span>
+                    <span className="mt-0.5 block text-sm text-ink-500">{option.help}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
 
           <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200">
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-slate-50">
-                  {result.table.columns.map((column) => (
+                  {(shownTable?.columns ?? []).map((column) => (
                     <th
                       key={column.name}
                       className="px-3 py-2 text-left text-xs font-bold whitespace-nowrap text-ink-700"
@@ -193,7 +222,7 @@ export function ImportDocumentDialog({
               <tbody>
                 {preview.map((cells, rowIndex) => (
                   <tr key={rowIndex} className="border-t border-slate-100">
-                    {result.table.columns.map((column, columnIndex) => (
+                    {(shownTable?.columns ?? []).map((column, columnIndex) => (
                       <td
                         key={column.name}
                         className="max-w-64 truncate px-3 py-1.5 text-ink-900"

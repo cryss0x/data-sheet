@@ -19,6 +19,7 @@ import { HomeScreen } from './components/HomeScreen'
 import { ImportDocumentDialog } from './components/ImportDocumentDialog'
 import { ListsScreen } from './components/ListsScreen'
 import { NewDocumentDialog } from './components/NewDocumentDialog'
+import { NextMonthDialog } from './components/NextMonthDialog'
 import { SetupBanner } from './components/SetupBanner'
 import { AlertBox, Button, NoteBox } from './components/ui'
 import { useAppStore } from './hooks/useAppStore'
@@ -33,6 +34,7 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>('home')
   const [openId, setOpenId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
+  const [nextMonthFrom, setNextMonthFrom] = useState<SheetDocument | null>(null)
   const [importFile, setImportFile] = useState<File | null>(null)
   const [rememberedFolder, setRememberedFolder] = useState(false)
   const [folderState, setFolderState] = useState(0) // used to re-read the remembered folder
@@ -92,6 +94,12 @@ export default function App() {
 
   const createDocument = async (document: SheetDocument) => {
     setCreating(false)
+    return openNewDocument(document)
+  }
+
+  /** Copies last month's columns into a new, empty document. */
+  const createNextMonth = async (document: SheetDocument) => {
+    setNextMonthFrom(null)
     return openNewDocument(document)
   }
 
@@ -173,6 +181,7 @@ export default function App() {
             }
             onOpen={open}
             onCreate={() => setCreating(true)}
+            onNextMonth={setNextMonthFrom}
             onImport={() => void chooseFileToImport()}
             onDelete={(id) => void store.deleteDocument(id)}
             onManageLists={() => setScreen('lists')}
@@ -242,6 +251,15 @@ export default function App() {
           existingTitles={store.documents.map((document) => document.title)}
           onCreate={createDocument}
           onClose={() => setCreating(false)}
+        />
+      ) : null}
+
+      {nextMonthFrom ? (
+        <NextMonthDialog
+          source={nextMonthFrom}
+          existingTitles={store.documents.map((document) => document.title)}
+          onCreate={createNextMonth}
+          onClose={() => setNextMonthFrom(null)}
         />
       ) : null}
 

@@ -756,6 +756,70 @@ const brokenLedger = buildTableFromSheet({ name: 'Ledger', rows: ledgerRows.filt
 check('a missing sale is noticed', brokenLedger.warnings.some((warning) => warning.includes('does not add up')), true)
 
 check('a sheet that is not a ledger is not read as one', buildTableFromLedger({ name: 'S', rows: [['Date', 'Truck'], ['2026-01-01', 'T1']] }), null)
+
+// A supplier can send a ledger account with no fuel sales at all. Its own
+// columns must still be imported, instead of the whole file being refused.
+const emptyLedgerRows = [
+  ['Kalptej Investment Limited'],
+  ['Ledger Account'],
+  ['1-Dec-26 to 31-Dec-26'],
+  ['Date', 'Particulars', '', '', '', 'Vch Type', 'Vch No.', 'Debit', 'Credit'],
+  ['2026-12-01', 'Cr', 'Opening Balance', '', '', '', '', '', '100000'],
+  ['2026-12-05', 'Dr', 'CRDB Bank', '', '', 'Receipt', '7', '', '40000'],
+  ['', 'Cr', 'Closing Balance', '', '', '', '', '', '60000'],
+]
+const emptyLedger = buildTableFromSheet({ name: 'Empty ledger', rows: emptyLedgerRows })
+check('a ledger without fuel sales still imports its own columns', emptyLedger.table.columns.map((column) => column.name), [
+  'Date', 'Particulars', 'Column 3', 'Vch Type', 'Vch No.', 'Debit', 'Credit',
+])
+check('a ledger without fuel sales keeps its own rows', emptyLedger.table.rows.length, 3)
+check('the fallback says why it happened', emptyLedger.notes.some((note) => note.includes('No fuel sales were found')), true)
+
+// Some statements use "Cr" and "Dr" instead of "To" and "By", and add a slip
+// number after the truck. Both must still become one row per sale.
+const crDrRows = [
+  ['Acer Petroleum T Ltd'],
+  ['Kalptej Investment Limited'],
+  ['Ledger Account'],
+  ['1-Nov-26 to 30-Nov-26'],
+  ['Date', 'Particulars', '', '', '', 'Vch Type', 'Vch No.', 'Debit', 'Credit'],
+  ['2026-11-01', 'Cr', 'Opening Balance', '', '', '', '', '', '25464640'],
+  ['2026-11-06', 'Cr', 'Exempt Sales - Njombe', '', '', 'Sales', '518', '1361920'],
+  ['', '', 'Diesel', '320', '4256', '1361920'],
+  ['', '', 'T717EGL 650BD2766499/650BD2766491'],
+  ['2026-11-07', 'Cr', 'Exempt Sales - Njombe', '', '', 'Sales', '519', '1276800'],
+  ['', '', 'Diesel', '300', '4256', '1276800'],
+  ['', '', '659EGL 650BD2767290/650BD2767293'],
+  ['2026-11-12', 'Dr', 'CRDB Bank', '', '', 'CRDB RECEIPT', '9318', '', '20000000'],
+  ['', 'Dr', 'Closing Balance', '', '', '', '', '', '8103360'],
+]
+const crDrLedger = buildTableFromSheet({ name: 'Acer ledger', rows: crDrRows })
+check('Cr/Dr sales are read from the ledger', crDrLedger.table.rows, [
+  ['2026-11-06', 'T717EGL', 'Exempt Sales - Njombe', '320', '4256', '1361920'],
+  ['2026-11-07', 'T659EGL', 'Exempt Sales - Njombe', '300', '4256', '1276800'],
+])
+check('the Cr/Dr ledger still balances', crDrLedger.notes.some((note) => note.includes('No sale is missing')), true)
+
+/* ------------------------------ 15. starting the next month from a finished one */
+
+section('15. Monthly templates and the next-month document')
+
+const { TEMPLATES, nextMonthTitle } = await import('../src/constants.ts')
+const transportTemplate = TEMPLATES.find((template) => template.key === 'transport')
+const expensesTemplate = TEMPLATES.find((template) => template.key === 'expenses')
+check('the transport report has the finished October headings', transportTemplate.columns.map((column) => column.name), [
+  'SN', 'Driver Name', 'Truck Number', 'Description', 'Number of Trips',
+])
+check('the trips column counts filled rows', transportTemplate.columns[4].countRows, true)
+check('repeated drivers and trucks are shown once', transportTemplate.settings.groupRows, true)
+check('the expenses template has the finished October headings', expensesTemplate.columns.map((column) => column.name), [
+  'Date / Month', 'Description', 'Truck Number', 'Mileage', 'Salary', 'Maintainance', 'Road Offence',
+  'Fine / Parking', 'Other Expenses', 'Quantity (Litres)', 'Fuel', 'Spare Parts',
+])
+check('one month moves forward', nextMonthTitle('TRANSPORT REPORT FOR OCTOBER – KALPTEJ INVESTMENT LTD.'), 'TRANSPORT REPORT FOR NOVEMBER – KALPTEJ INVESTMENT LTD.')
+check('a date range moves forward', nextMonthTitle('TOTAL EXPENSES OF KBL TRUCKS FROM SEPTEMBER TO OCTOBER 2026'), 'TOTAL EXPENSES OF KBL TRUCKS FROM OCTOBER TO NOVEMBER 2026')
+check('December moves into the next year', nextMonthTitle('FUEL FOR DECEMBER 2026'), 'FUEL FOR JANUARY 2027')
+check('a title without a month is left alone', nextMonthTitle('MY OWN TITLE'), 'MY OWN TITLE')
 const plainSheet = buildTableFromSheet({
   name: 'S',
   rows: [['FUEL FOR MAY'], [], ['Date', 'Truck Number', 'Litre', 'Price', 'Amount'], ['2026-05-01', 'T537EBR', '100', '4000', '400000'], ['2026-05-02', 'T537EBR', '50', '4000', '200000']],

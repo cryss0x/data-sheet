@@ -43,6 +43,7 @@ export function NewDocumentDialog({
     const columns: Column[] = template.columns.map((column) => {
       const made: Column = { id: newId('col'), name: column.name, type: column.type }
       if (column.listName) made.listName = column.listName
+      if (column.countRows) made.countRows = true
       return made
     })
 
@@ -54,7 +55,7 @@ export function NewDocumentDialog({
       updatedAt: now,
       columns,
       rows: [],
-      settings: { ...DEFAULT_SETTINGS },
+      settings: { ...DEFAULT_SETTINGS, ...template.settings },
     })
     // The editor screen opens the new document, so nothing else is needed here.
   }

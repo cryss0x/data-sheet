@@ -54,21 +54,22 @@ export interface Template {
   key: string
   label: string
   description: string
-  columns: { name: string; type: ColumnType; listName?: string }[]
+  columns: { name: string; type: ColumnType; listName?: string; countRows?: boolean }[]
+  settings?: Partial<SheetSettings>
 }
 
 export const TEMPLATES: Template[] = [
   {
     key: 'expenses',
-    label: 'Expenses',
-    description: 'Money spent for a fleet of trucks, day by day.',
+    label: 'Total expenses',
+    description: 'Truck costs for a month, including fuel litres and spare parts.',
     columns: [
-      { name: 'Date', type: 'date' },
+      { name: 'Date / Month', type: 'date' },
       { name: 'Description', type: 'text' },
       { name: 'Truck Number', type: 'pick', listName: 'Trucks' },
       { name: 'Mileage', type: 'amount' },
       { name: 'Salary', type: 'amount' },
-      { name: 'Maintenance', type: 'amount' },
+      { name: 'Maintainance', type: 'amount' },
       { name: 'Road Offence', type: 'amount' },
       { name: 'Fine / Parking', type: 'amount' },
       { name: 'Other Expenses', type: 'amount' },
@@ -80,14 +81,15 @@ export const TEMPLATES: Template[] = [
   {
     key: 'transport',
     label: 'Transport report',
-    description: 'Trips made, with the driver and truck for each trip.',
+    description: 'Trips made in a month, with the driver and truck for each trip.',
     columns: [
       { name: 'SN', type: 'text' },
       { name: 'Driver Name', type: 'pick', listName: 'Drivers' },
       { name: 'Truck Number', type: 'pick', listName: 'Trucks' },
       { name: 'Description', type: 'text' },
-      { name: 'Number of Trips', type: 'quantity' },
+      { name: 'Number of Trips', type: 'quantity', countRows: true },
     ],
+    settings: { groupRows: true },
   },
   {
     key: 'drivers',
@@ -136,3 +138,53 @@ export const STARTER_LISTS: SavedList[] = [
 
 /** The default names offered when the user creates a new list. */
 export const SUGGESTED_LIST_NAMES = ['Trucks', 'Drivers', 'Descriptions', 'Places', 'Phone Numbers']
+
+/**
+ * Makes the title for the next month from a finished monthly document. The
+ * month in the title moves forward one month; a year after December moves too.
+ * Titles without a month are left for the person to edit in the dialog.
+ */
+export function nextMonthTitle(title: string): string {
+  const months = [
+    'JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE',
+    'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER',
+  ]
+  const pattern = new RegExp(`\\b(${months.join('|')})\\b`, 'gi')
+  const found = [...title.matchAll(pattern)]
+  if (found.length === 0) return title
+
+  const last = found[found.length - 1]
+  const lastMonth = last[1].toUpperCase()
+  const lastNext = months[(months.indexOf(lastMonth) + 1) % 12]
+  const rollsYear = lastMonth === 'DECEMBER'
+  const range = /\b(FROM|TO|–|-)\b/i.test(title) && found.length >= 2
+  const previousMonth = found.length > 1 ? found[found.length - 2][1].toUpperCase() : ''
+  const previousNext = months[(months.indexOf(previousMonth) + 1) % 12]
+
+  let out = title.replace(pattern, (match: string, name: string, ...rest: unknown[]) => {
+    const offset = Number(rest[rest.length - 2])
+    const isLast = offset === last.index
+    const replacement = isLast
+      ? lastNext
+      : range && offset === found[found.length - 2]?.index
+        ? previousNext
+        : range
+          ? months[(months.indexOf(name.toUpperCase()) + 1) % 12]
+          : match
+    const caps = (value: string) =>
+      match === match.toUpperCase()
+        ? value.toUpperCase()
+        : match[0] === match[0].toUpperCase()
+          ? value.charAt(0) + value.slice(1).toLowerCase()
+          : value.toLowerCase()
+    if (isLast && rollsYear) {
+      const after = title.slice(offset + match.length)
+      const oldYear = /^\s*(20\d{2})\b/.exec(after)
+      if (oldYear) return `${caps(replacement)} ${Number(oldYear[1]) + 1}`
+    }
+    return caps(replacement)
+  })
+
+  if (rollsYear) out = out.replace(/(\bJANUARY\b\s+20\d{2})\s+20\d{2}\b/i, '$1')
+  return out
+}
