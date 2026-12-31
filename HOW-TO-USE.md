@@ -82,6 +82,13 @@ are never sent anywhere.
   a total for each month and a total of all months at the end.
 - **Trips of one driver** - everything one driver did, month by month.
 
+Under **Which location?** you can keep only the trips to one or more places, such
+as Nairobi or Dodoma; the number beside a place is how many trips went there. The
+places come from the descriptions in your reports. A trip `From Moshi To Dar es
+Salaam` belongs to Dar es Salaam, and `Maize From Njombe` belongs to Njombe,
+because no other place is written. With a location chosen, trips that do not say
+what was carried get a column **Other**.
+
 Transport reports that are already in the app are listed. Click **+ Add PDF or
 Excel files** for the others; you can pick all the months at once. The month
 comes from the title, and you can correct it. When one month has two different

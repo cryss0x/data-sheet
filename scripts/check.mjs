@@ -1180,6 +1180,30 @@ section('19. New documents out of the transport reports')
     'September 2026|T333 CCC|Transport of Maize From Njombe (JUMA AND ASHA ALI)|2',
   ])
 
+  check('the place a trip went to is read from the description', [
+    'Transporting Spirit From Moshi To Daressalaam', 'Trip to Dar es Salaam', 'Transport of Spirit To Daresalaam', 'Trip to DAR',
+    'Transport of Maize From Njombe', 'Transporting Kiwingu From Mwanga to Mwanza', 'Transport of Rice From Mwanga',
+    'trip to NAIROBI (2 days)', 'Trip to Dodoma and Singida', 'Trip to Darfur', "Rescure Musa's Cargo ( T222 BBB )",
+  ].map((text) => trips.placesOf(text).join('+')), [
+    'Dar es Salaam', 'Dar es Salaam', 'Dar es Salaam', 'Dar es Salaam', 'Njombe', 'Mwanza', 'Mwanga', 'Nairobi', 'Dodoma+Singida', 'Darfur', '',
+  ])
+  check('every place is listed, with the trips of all or of one driver', [trips.listPlaces(months), trips.listPlaces(months, 'JUMA')].map((list) => list.map((p) => `${p.place} ${p.trips}`).join(', ')), [
+    'Dar es Salaam 11, Kagera 5, Njombe 5, Mwanza 1', 'Njombe 2, Dar es Salaam 0, Kagera 0, Mwanza 0',
+  ])
+  const toDar = trips.makeCargoReport(months, ['Spirit', trips.OTHER_CARGO], ['Dar es Salaam'])
+  check('cargo trips to one place only, also when the cargo is not written', cells(toDar), [
+    'August 2026|1|MUSA SAID|T222 BBB|Dar es Salaam|5|',
+    'September 2026|1|MUSA SAID|T222 BBB|Dar es Salaam||6',
+  ])
+  check('and the title names the place', toDar.title, 'SPIRIT AND OTHER TRIPS TO DAR ES SALAAM FROM AUGUST TO SEPTEMBER 2026 – ABC LTD.')
+  check('two places give a line each', cells(trips.makeCargoReport(months, ['Maize', 'Molasses'], ['Njombe', 'Kagera'])).filter((line) => line.includes('ASHA ALI|T111')).map((line) => line.split('|').slice(4).join('|')), ['Kagera||4', 'Kagera||1', 'Njombe|3|'])
+  const musaMwanza = trips.makeDriverReport(months, 'MUSA SAID', ['Mwanza'])
+  check('one driver to one place', [musaMwanza.title, ...cells(musaMwanza)], [
+    'TRANSPORT REPORT FOR MUSA SAID, TRIPS TO MWANZA, AUGUST TO SEPTEMBER 2026 – ABC LTD.',
+    'August 2026|T222 BBB|Transporting Kiwingu From Mwanga to Mwanza|1',
+  ])
+  check('one month is written as one month', trips.makeCargoReport(months.slice(1), [trips.OTHER_CARGO], ['Mwanza']).title, 'TRIPS TO MWANZA IN AUGUST 2026 – ABC LTD.')
+
   const kept = normaliseDocument(JSON.parse(JSON.stringify(cargo)))
   check('the totals are still there after saving and opening', [kept.columns[0].subtotal, kept.settings.grandTotalLabel], [true, 'TOTAL TRIPS'])
   const oneTruck = [col('Month', 'text', { subtotal: true }), col('Truck', 'text'), col('Trips', 'quantity')]

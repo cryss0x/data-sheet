@@ -7,6 +7,8 @@
  *     month, and
  *   - all the trips of one driver.
  *
+ * Both can be kept to the trips to one or more places.
+ *
  * A transport report has no date in its rows; the month is in its title. A name
  * is often written once for several trips under each other, so an empty name
  * means "the same driver as above".
@@ -51,6 +53,33 @@ export function cargoOf(description: string): string {
   if (known) return known[1]
   const other = /^\s*tran\w*port\w*\s+(?:of\s+)?(.+?)\s+(?:from|to)\b/i.exec(description)?.[1]
   return other ? other[0].toUpperCase() + other.slice(1).toLowerCase() : ''
+}
+
+/** Dar es Salaam is written in many ways; every other place has one name. */
+const DAR = /^(dar(e?s+al+a+m)?|dsm)$/i
+
+/**
+ * Where a trip went. "From Moshi To Dar es Salaam" is Dar es Salaam. When only
+ * the loading place is written ("Maize From Njombe"), that is where the truck
+ * went. Empty when no place is written.
+ *
+ * Names are not matched by likeness: Mwanza and Mwanga are different places.
+ */
+export function placesOf(description: string): string[] {
+  const written =
+    /^.*\b(?:to|kwenda)\s+(.+)$/i.exec(description)?.[1] ?? /\b(?:from|kutoka)\s+(.+)$/i.exec(description)?.[1] ?? ''
+  const names = written
+    .replace(/\(.*$/, '')
+    .replace(/\s(?:from|kutoka|via|for|with)\s.*$/i, '')
+    .split(/[,&/;]|\s(?:and|na)\s/i)
+    .map((name) => name.replace(/[^\p{L}' -]/gu, '').replace(/\s+/g, ' ').trim())
+    .filter((name) => name !== '')
+    .map((name) =>
+      DAR.test(matchKey(name))
+        ? 'Dar es Salaam'
+        : name.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (letter) => letter.toUpperCase()),
+    )
+  return [...new Set(names)]
 }
 
 const findColumn = (columns: string[], pattern: RegExp) => columns.findIndex((name) => pattern.test(name))
@@ -186,6 +215,33 @@ export function listCargo(months: MonthOfTrips[]): { cargo: string; trips: numbe
   return [...all].map(([cargo, trips]) => ({ cargo, trips })).sort((a, b) => b.trips - a.trips)
 }
 
+/** The name for trips that do not say what was carried. */
+export const OTHER_CARGO = 'Other'
+
+/** Keeps only the trips to the chosen places. No places chosen means all trips. */
+export function onlyPlaces(months: MonthOfTrips[], places: string[]): MonthOfTrips[] {
+  if (places.length === 0) return months
+  return months.map((month) => ({
+    ...month,
+    trips: month.trips.filter((trip) => placesOf(trip.description).some((place) => places.includes(place))),
+  }))
+}
+
+/**
+ * Every place in the reports with its number of trips, the most first. With a
+ * driver, only the trips of that driver are counted, but every place is listed.
+ */
+export function listPlaces(months: MonthOfTrips[], driver = ''): { place: string; trips: number }[] {
+  const all = new Map<string, number>()
+  for (const trip of months.flatMap((month) => month.trips)) {
+    const count = driver === '' || isDriver(trip, driver) ? trip.trips : 0
+    for (const place of placesOf(trip.description)) all.set(place, (all.get(place) ?? 0) + count)
+  }
+  return [...all]
+    .map(([place, trips]) => ({ place, trips }))
+    .sort((a, b) => b.trips - a.trips || a.place.localeCompare(b.place))
+}
+
 /** "KELVIN AND ABUBAKAR" shared a truck, so the row belongs to both. */
 const namesIn = (driver: string) => driver.split(/\s+(?:and|na)\s+|\s*[&/]\s*/i).map((name) => name.trim())
 
@@ -243,18 +299,33 @@ const column = (name: string, type: Column['type'], extra: Partial<Column> = {})
   ...extra,
 })
 
-/** How many trips of each cargo every driver made, month by month. */
-export function makeCargoReport(months: MonthOfTrips[], cargoes: string[]): SheetDocument {
+/** "MAIZE, MOLASSES AND SPIRIT" */
+function listInWords(words: string[]): string {
+  const names = words.map((word) => word.toUpperCase())
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} AND ${names[names.length - 1]}` : (names[0] ?? '')
+}
+
+/** " TO NAIROBI AND DODOMA", or nothing when every place is in the report. */
+const toPlaces = (places: string[]) => (places.length === 0 ? '' : ` TO ${listInWords(places)}`)
+
+/**
+ * How many trips of each cargo every driver made, month by month. With places,
+ * only the trips to those places, and a line for every place a driver went to.
+ */
+export function makeCargoReport(allMonths: MonthOfTrips[], cargoes: string[], places: string[] = []): SheetDocument {
+  const months = onlyPlaces(allMonths, places)
+  const withPlace = places.length > 0
   const rows: string[][] = []
   for (const { month, trips } of byMonth(months)) {
-    const drivers = new Map<string, { name: string; trucks: string[]; counts: number[] }>()
+    const drivers = new Map<string, { name: string; place: string; trucks: string[]; counts: number[] }>()
     for (const trip of trips) {
-      const place = cargoes.indexOf(trip.cargo)
-      if (place < 0 || trip.trips === 0) continue
-      const key = matchKey(trip.driver)
-      const line = drivers.get(key) ?? { name: trip.driver, trucks: [], counts: cargoes.map(() => 0) }
+      const at = cargoes.indexOf(trip.cargo === '' ? OTHER_CARGO : trip.cargo)
+      if (at < 0 || trip.trips === 0) continue
+      const place = withPlace ? placesOf(trip.description).join(' and ') : ''
+      const key = `${matchKey(trip.driver)}|${place}`
+      const line = drivers.get(key) ?? { name: trip.driver, place, trucks: [], counts: cargoes.map(() => 0) }
       if (trip.truck !== '' && !line.trucks.some((truck) => isSameWord(truck, trip.truck))) line.trucks.push(trip.truck)
-      line.counts[place] += trip.trips
+      line.counts[at] += trip.trips
       drivers.set(key, line)
     }
     let number = 0
@@ -265,31 +336,31 @@ export function makeCargoReport(months: MonthOfTrips[], cargoes: string[]): Shee
         String(number),
         line.name,
         line.trucks.join(', '),
+        ...(withPlace ? [line.place] : []),
         ...line.counts.map((count) => (count === 0 ? '' : String(count))),
       ])
     }
   }
-  const names = cargoes.map((cargo) => cargo.toUpperCase())
-  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} AND ${names[names.length - 1]}` : (names[0] ?? '')
+  // "MAIZE AND OTHER TRIPS", but only "TRIPS" when no cargo is known at all.
+  const list = cargoes.every((cargo) => cargo === OTHER_CARGO) ? '' : `${listInWords(cargoes)} `
+  const period = periodName(months.map((item) => item.month))
   return makeDocument(
-    `${list} TRIPS FROM ${periodName(months.map((item) => item.month))}${companyOf(months)}`.replace(
-      / FROM (?!.* TO )/,
-      ' IN ',
-    ),
+    `${list}TRIPS${toPlaces(places)} ${period.includes(' TO ') ? 'FROM' : 'IN'} ${period}${companyOf(months)}`,
     [
       column('Month', 'date', { subtotal: true }),
       column('SN', 'text'),
       column('Driver Name', 'text'),
       column('Truck Number', 'text'),
+      ...(withPlace ? [column('Location', 'text')] : []),
       ...cargoes.map((cargo) => column(`${cargo} Trips`, 'quantity')),
     ],
     rows,
   )
 }
 
-/** Everything one driver did, month by month. */
-export function makeDriverReport(months: MonthOfTrips[], driver: string): SheetDocument {
-  const rows = byMonth(months).flatMap(({ month, trips }) =>
+/** Everything one driver did, month by month, or only the trips to some places. */
+export function makeDriverReport(months: MonthOfTrips[], driver: string, places: string[] = []): SheetDocument {
+  const rows = byMonth(onlyPlaces(months, places)).flatMap(({ month, trips }) =>
     trips
       .filter((trip) => isDriver(trip, driver))
       .map((trip) => [
@@ -301,7 +372,7 @@ export function makeDriverReport(months: MonthOfTrips[], driver: string): SheetD
       ]),
   )
   return makeDocument(
-    `TRANSPORT REPORT FOR ${driver.toUpperCase()}, ${periodName(months.map((item) => item.month))}${companyOf(months)}`,
+    `TRANSPORT REPORT FOR ${driver.toUpperCase()}${places.length > 0 ? `, TRIPS${toPlaces(places)}` : ''}, ${periodName(months.map((item) => item.month))}${companyOf(months)}`,
     [
       column('Month', 'date', { subtotal: true }),
       column('Truck Number', 'text'),

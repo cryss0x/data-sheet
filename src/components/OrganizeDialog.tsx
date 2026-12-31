@@ -22,10 +22,13 @@ import {
   isTransportReport,
   listCargo,
   listDrivers,
+  listPlaces,
   makeCargoReport,
   makeDriverReport,
   monthName,
   monthOfTitle,
+  onlyPlaces,
+  OTHER_CARGO,
   readTrips,
   tableOfDocument,
   unnamedKey,
@@ -121,6 +124,8 @@ export function OrganizeDialog({
   const [chosenCargo, setChosenCargo] = useState<Record<string, string>>({})
   const [cargoTicks, setCargoTicks] = useState<Record<string, boolean>>({})
   const [driver, setDriver] = useState('')
+  /** Only the trips to these places. None means every place. */
+  const [places, setPlaces] = useState<string[]>([])
   const [typedTitle, setTypedTitle] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [made, setMade] = useState<SheetDocument[]>([])
@@ -181,10 +186,12 @@ export function OrganizeDialog({
   const undecided = doubles.filter(
     ({ month, list, different }) => different.length > 0 && !list.some((source) => source.id === chosenSource[month]),
   )
-  const months: MonthOfTrips[] = [...byMonth].map(([month, list]) => {
+  const allMonths: MonthOfTrips[] = [...byMonth].map(([month, list]) => {
     const source = list.find((item) => item.id === chosenSource[month]) ?? list[0]
     return { month, title: source.title, trips: source.trips }
   })
+
+  const months = onlyPlaces(allMonths, places)
 
   // Trips such as "Trip to Dar es Salaam" do not say what was carried.
   const unnamed = new Map<string, { label: string; where: string[] }>()
@@ -200,23 +207,36 @@ export function OrganizeDialog({
   const filledIn = withChosenCargo(months, chosenCargo)
   const found = listCargo(filledIn)
   const cargoes = [...USUAL_CARGO, ...found.map((item) => item.cargo).filter((cargo) => !USUAL_CARGO.includes(cargo))]
-  const isTicked = (cargo: string) => cargoTicks[cargo] ?? USUAL_CARGO.includes(cargo)
-  const ticked = cargoes.filter(isTicked)
+  // Trips that do not name a cargo can have a column of their own. For chosen
+  // places it is on from the start: many reports only say "Trip to Nairobi".
+  const cargoChoices = unnamed.size > 0 ? [...cargoes, OTHER_CARGO] : cargoes
+  const isTicked = (cargo: string) =>
+    cargoTicks[cargo] ?? (cargo === OTHER_CARGO ? places.length > 0 : USUAL_CARGO.includes(cargo))
+  // For chosen places, a cargo that never went there gets no empty column.
+  const hasTrips = (cargo: string) =>
+    cargo === OTHER_CARGO
+      ? filledIn.some(({ trips }) => trips.some((trip) => trip.cargo === '' && trip.trips > 0))
+      : found.some((item) => item.cargo === cargo && item.trips > 0)
+  const ticked = cargoChoices.filter((cargo) => isTicked(cargo) && (places.length === 0 || hasTrips(cargo)))
 
-  const drivers = listDrivers(months)
+  const drivers = listDrivers(allMonths)
   const pickedDriver = drivers.find((name) => matchKey(name) === matchKey(driver)) ?? ''
+
+  // A chosen place stays in the list, also when its report is taken away again.
+  const placeList = listPlaces(allMonths, format === 'driver' ? pickedDriver : '')
+  for (const place of places) if (!placeList.some((item) => item.place === place)) placeList.push({ place, trips: 0 })
 
   const ready =
     !reading &&
-    months.length > 0 &&
+    allMonths.length > 0 &&
     withoutMonth.length === 0 &&
     undecided.length === 0 &&
     (format === 'cargo' ? ticked.length > 0 : pickedDriver !== '')
 
   // Made again only when something that is in it changes.
-  const recipe = JSON.stringify([format, ready, filledIn, ticked, pickedDriver])
+  const recipe = JSON.stringify([format, ready, filledIn, ticked, pickedDriver, places])
   const report = useMemo(
-    () => (!ready ? null : format === 'cargo' ? makeCargoReport(filledIn, ticked) : makeDriverReport(months, pickedDriver)),
+    () => (!ready ? null : format === 'cargo' ? makeCargoReport(filledIn, ticked, places) : makeDriverReport(allMonths, pickedDriver, places)),
     [recipe],
   )
   const title = typedTitle ?? report?.title ?? ''
@@ -369,47 +389,7 @@ export function OrganizeDialog({
         ),
       )}
 
-      {months.length > 0 && format === 'cargo' ? (
-        <>
-          <p className="mt-5 mb-2 text-sm font-bold">3. Which cargo?</p>
-          <div className="flex flex-wrap gap-x-5 gap-y-2">
-            {cargoes.map((cargo) => (
-              <Checkbox
-                key={cargo}
-                checked={isTicked(cargo)}
-                onChange={(checked) => setCargoTicks((current) => ({ ...current, [cargo]: checked }))}
-                label={cargo}
-              />
-            ))}
-          </div>
-          {unnamed.size > 0 ? (
-            <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-              <p className="font-bold">These trips do not say what was carried. They are not counted unless you choose.</p>
-              <ul className="mt-2 space-y-2">
-                {[...unnamed].map(([key, line]) => (
-                  <li key={key} className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="min-w-0 flex-1 basis-64">
-                      {line.label} <span className="text-xs">({line.where.join(', ')})</span>
-                    </span>
-                    <Select
-                      className="max-w-44"
-                      ariaLabel={`Cargo of ${line.label}`}
-                      value={chosenCargo[key] ?? ''}
-                      onChange={(cargo) => setChosenCargo((current) => ({ ...current, [key]: cargo }))}
-                      options={[
-                        { value: '', label: 'Do not count' },
-                        ...cargoes.map((cargo) => ({ value: cargo, label: cargo })),
-                      ]}
-                    />
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-        </>
-      ) : null}
-
-      {months.length > 0 && format === 'driver' ? (
+      {allMonths.length > 0 && format === 'driver' ? (
         <>
           <p className="mt-5 mb-2 text-sm font-bold">3. Which driver?</p>
           <Select
@@ -424,9 +404,78 @@ export function OrganizeDialog({
         </>
       ) : null}
 
-      {report && totals && lastLine ? (
+      {placeList.length > 0 ? (
         <>
-          <p className="mt-5 mb-2 text-sm font-bold">4. What is the new document called?</p>
+          <p className="mt-5 mb-1 text-sm font-bold">{format === 'driver' ? '4' : '3'}. Which location?</p>
+          <p className="mb-2 text-sm text-ink-500">
+            {places.length === 0 ? 'All locations. Tick one or more to keep only the trips to them.' : 'Only the trips to the ticked locations.'}
+            {format === 'driver' && pickedDriver !== '' ? ` The numbers are the trips of ${pickedDriver}.` : ''}
+          </p>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            {placeList.map(({ place, trips }) => (
+              <Checkbox
+                key={place}
+                checked={places.includes(place)}
+                onChange={(checked) => {
+                  setPlaces((current) => (checked ? [...current, place] : current.filter((item) => item !== place)))
+                  setTypedTitle(null)
+                }}
+                label={`${place} (${trips})`}
+              />
+            ))}
+            {places.length > 0 ? <Button onClick={() => setPlaces([])}>All locations</Button> : null}
+          </div>
+        </>
+      ) : null}
+
+      {allMonths.length > 0 && format === 'cargo' ? (
+        <>
+          <p className="mt-5 mb-2 text-sm font-bold">4. Which cargo?</p>
+          <div className="flex flex-wrap gap-x-5 gap-y-2">
+            {cargoChoices.map((cargo) => (
+              <Checkbox
+                key={cargo}
+                checked={isTicked(cargo)}
+                onChange={(checked) => setCargoTicks((current) => ({ ...current, [cargo]: checked }))}
+                label={cargo === OTHER_CARGO ? 'Other (cargo not written)' : cargo}
+              />
+            ))}
+          </div>
+          {unnamed.size > 0 ? (
+            <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+              <p className="font-bold">These trips do not say what was carried.{' '}
+                {isTicked(OTHER_CARGO) ? 'They are counted as Other unless you choose.' : 'They are not counted unless you choose.'}</p>
+              <ul className="mt-2 space-y-2">
+                {[...unnamed].map(([key, line]) => (
+                  <li key={key} className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="min-w-0 flex-1 basis-64">
+                      {line.label} <span className="text-xs">({line.where.join(', ')})</span>
+                    </span>
+                    <Select
+                      className="max-w-44"
+                      ariaLabel={`Cargo of ${line.label}`}
+                      value={chosenCargo[key] ?? ''}
+                      onChange={(cargo) => setChosenCargo((current) => ({ ...current, [key]: cargo }))}
+                      options={[
+                        { value: '', label: isTicked(OTHER_CARGO) ? 'Other' : 'Do not count' },
+                        ...cargoes.map((cargo) => ({ value: cargo, label: cargo })),
+                      ]}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+
+      {places.length > 0 && allMonths.length > 0 && (format === 'cargo' ? ticked.length === 0 : report?.rows.length === 0) ? (
+        <p className="mt-4 text-sm font-bold text-amber-900">There are no such trips to {places.join(' or ')}.</p>
+      ) : null}
+
+      {report && report.rows.length > 0 && totals && lastLine ? (
+        <>
+          <p className="mt-5 mb-2 text-sm font-bold">5. What is the new document called?</p>
           <TextField value={title} onChange={setTypedTitle} ariaLabel="Document title" />
           <div className="mt-3 overflow-x-auto rounded-xl border border-slate-200">
             <table className="w-full text-sm">

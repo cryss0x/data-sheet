@@ -46,7 +46,8 @@ database. **Your data stays on this computer.**
   trucks, check the rows that were found, and the expenses sheet is made. The
   pictures are read on this computer and never sent anywhere.
 - **New documents out of transport reports.** Trips by cargo, or all the trips of
-  one driver, with a total for each month and for all the months together.
+  one driver, to every location or only the ones you pick, with a total for each
+  month and for all the months together.
 - **Move rows, or export by date.** Move selected rows up or down, or have the
   PDF and the printed page put in date order for you.
 - **Keeps working offline.** Once it is installed, it opens and works with no
