@@ -54,6 +54,13 @@ press **Import document** the app shows the fuel total, checks it against the
 ledger's closing balance, and lists any truck number that looks mistyped so
 you can correct it afterwards. Nothing is changed without you seeing it.
 
+**To put several files into one document.** Pick more than one file in the same
+window (hold `Ctrl`, or `Cmd` on a Mac, while clicking), or click
+**+ Add another file** after the first one was read. Files with the same headings
+become one document, in date order if you like. The app tells you when a file
+does not fit with the others, and when the same rows are in more than one file,
+so nothing is counted twice without you knowing.
+
 **To keep it safe.** Put the folder you chose in Google Drive, OneDrive or
 Dropbox and your documents follow you to the other computer. Click **Back up
 everything** on the home page for a single file you can keep as a spare.
@@ -90,6 +97,14 @@ the PDF prints the same tidy way.
 **Lost in a long sheet?** Use **Find rows** in the toolbar: pick a truck, a driver or
 a date and only those lines show. **Show rows in date order** puts the oldest or
 newest first. Neither one changes the order in your file.
+
+**Rows in the wrong place?** Tick the boxes in front of the rows, then click
+**↑ Move up** or **↓ Move down**. Several rows move together. This does change the
+order in your file.
+
+**A report in date order?** Tick **Export in date order**. The PDF and the printed
+page then start with the oldest date, and your own order on screen stays as it
+is. A row without a date stays under the row above it.
 
 ---
 

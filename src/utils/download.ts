@@ -23,25 +23,35 @@ export function downloadTextFile(fileName: string, text: string, kind = 'applica
 }
 
 /** Opens the usual "choose a file" window and gives back the file that was chosen. */
-export function chooseFileToOpen(accept = '.json,application/json'): Promise<File | null> {
+export async function chooseFileToOpen(accept = '.json,application/json'): Promise<File | null> {
+  return (await openFileWindow(accept, false))[0] ?? null
+}
+
+/** The same window, but several files can be picked at once. Empty when it was closed. */
+export function chooseFilesToOpen(accept: string): Promise<File[]> {
+  return openFileWindow(accept, true)
+}
+
+function openFileWindow(accept: string, multiple: boolean): Promise<File[]> {
   return new Promise((resolve) => {
     const input = document.createElement('input')
     input.type = 'file'
     input.accept = accept
+    input.multiple = multiple
     input.style.display = 'none'
     document.body.appendChild(input)
 
     let finished = false
-    const finish = (file: File | null) => {
+    const finish = (files: File[]) => {
       if (finished) return
       finished = true
       input.remove()
-      resolve(file)
+      resolve(files)
     }
 
-    input.addEventListener('change', () => finish(input.files?.[0] ?? null))
+    input.addEventListener('change', () => finish([...(input.files ?? [])]))
     // If the window is closed without choosing, nothing happens.
-    input.addEventListener('cancel', () => finish(null))
+    input.addEventListener('cancel', () => finish([]))
     input.click()
   })
 }

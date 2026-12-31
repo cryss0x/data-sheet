@@ -173,7 +173,30 @@ export function filterRows(rows: Row[], filters: RowFilter[]): Row[] {
   )
 }
 
-/** Sorts a copy of the rows for showing only - the saved order never changes. */
+/**
+ * The sorting number of every row, from its date. A row without a date belongs
+ * with the row above it (that is how paper records are written), so it takes
+ * that row's date and stays under it. Rows above the very first date take the
+ * first date, and when nothing has a date everything stays where it is.
+ */
+export function dateKeys(dates: (CellValue | undefined)[]): number[] {
+  const found = dates.map(dateSortNumber)
+  let last = found.find((key) => key !== null) ?? Number.MAX_SAFE_INTEGER
+  return found.map((key) => {
+    if (key !== null) last = key
+    return last
+  })
+}
+
+/** Puts items in the order of their keys. Items with the same key keep their order. */
+export function orderByKeys<T>(items: T[], keys: number[], direction: 1 | -1 = 1): T[] {
+  return items
+    .map((item, index) => ({ item, key: keys[index] }))
+    .sort((a, b) => (a.key - b.key) * direction)
+    .map(({ item }) => item)
+}
+
+/** Sorts a copy of the rows for showing or exporting - the saved order never changes. */
 export function sortRows(
   rows: Row[],
   sortMode: SheetDocument['settings']['sortMode'],
@@ -182,10 +205,35 @@ export function sortRows(
   if (sortMode === 'none') return rows
   const dateColumn = columns.find((column) => column.type === 'date')
   if (!dateColumn) return rows
-  const direction = sortMode === 'date-asc' ? 1 : -1
-  return [...rows].sort((a, b) => {
-    const left = dateSortNumber(a.values[dateColumn.id])
-    const right = dateSortNumber(b.values[dateColumn.id])
-    return (left - right) * direction
-  })
+  const keys = dateKeys(rows.map((row) => row.values[dateColumn.id]))
+  return orderByKeys(rows, keys, sortMode === 'date-asc' ? 1 : -1)
+}
+
+/**
+ * Moves the chosen rows one place up or down, and hands back the new order.
+ *
+ * Rows next to each other move as one block, and a block that has reached the
+ * end stays there. `visibleIds` are the rows on screen: when some rows are
+ * hidden by "Find rows", a row moves past the next row that can be seen.
+ */
+export function moveRows(rows: Row[], rowIds: string[], visibleIds: string[], direction: 'up' | 'down'): Row[] {
+  const chosen = new Set(rowIds)
+  const shown = new Set(visibleIds)
+  // Moving down is moving up in a list that was turned around.
+  const turn = <T,>(list: T[]) => (direction === 'up' ? [...list] : [...list].reverse())
+  const all = turn(rows)
+  const visible = all.filter((row) => shown.has(row.id))
+  let moved = false
+
+  for (let index = 1; index < visible.length; index += 1) {
+    const row = visible[index]
+    const above = visible[index - 1]
+    if (!chosen.has(row.id) || chosen.has(above.id)) continue
+    all.splice(all.indexOf(row), 1)
+    all.splice(all.indexOf(above), 0, row)
+    visible[index - 1] = row
+    visible[index] = above
+    moved = true
+  }
+  return moved ? turn(all) : rows
 }

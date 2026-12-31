@@ -904,5 +904,108 @@ try {
 }
 check('a file that is not Excel is refused politely', notExcel, true)
 
+/* ------------------------------------------------ 16. moving rows, and date order */
+
+section('16. Moving rows up and down, and exporting in date order')
+
+const { moveRows } = await import('../src/utils/totals.ts')
+const letters = (text) => [...text].map((id) => ({ id, values: {} }))
+const order = (rows) => rows.map((item) => item.id).join('')
+const move = (text, chosen, direction, visible = text) =>
+  order(moveRows(letters(text), [...chosen], [...visible], direction))
+check('one row moves up', move('ABCD', 'C', 'up'), 'ACBD')
+check('one row moves down', move('ABCD', 'B', 'down'), 'ACBD')
+check('rows next to each other move as one block up', move('ABCD', 'CD', 'up'), 'ACDB')
+check('rows next to each other move as one block down', move('ABCD', 'AB', 'down'), 'CABD')
+check('rows apart from each other each move one place', move('ABCDE', 'CE', 'up'), 'ACBED')
+check('a row at the top stays there, the others still move', move('ABCD', 'AD', 'up'), 'ABDC')
+check('a row moves past the next row that can be seen', move('ABCD', 'D', 'up', 'ABD'), 'ADBC')
+const stuck = letters('AB')
+check('nothing to move changes nothing', moveRows(stuck, ['A'], ['A', 'B'], 'up') === stuck, true)
+
+const dateRows = (dates) => dates.map((date, index) => ({ id: String(index + 1), values: { date } }))
+const byDateOrder = (dates, mode = 'date-asc') => order(sortRows(dateRows(dates), mode, [col('Date', 'date')]))
+check('a row without a date stays under the row above it', byDateOrder(['2026-10-09', '', '2026-09-01', '']), '3412')
+check('it also stays there with the newest first', byDateOrder(['2026-09-01', '', '2026-10-09', ''], 'date-desc'), '3412')
+check('rows of one day keep their order', byDateOrder(['2026-09-02', '2026-09-01', '2026-09-02']), '213')
+check('no dates at all changes nothing', byDateOrder(['', '', '']), '123')
+check('the day comes before the month', byDateOrder(['05/10/2026', '30/09/2026', '1.11.2026']), '213')
+check('dates written in different ways sort together', byDateOrder(['2, October, 2026', '2026-10-01', 'September 5, 2026']), '321')
+check('words that are not a date are not one', dateSortNumber('Diesel 5'), null)
+check('older documents get the export setting switched off', beforeRename.settings.exportByDate, false)
+
+/* --------------------------------------------------- 17. several files, one table */
+
+section('17. Putting several files of the same style into one document')
+
+const { combineTables } = await import('../src/utils/combineTables.ts')
+const fuelHeads = [
+  { name: 'Date', type: 'date' },
+  { name: 'Truck Number', type: 'text' },
+  { name: 'Litre', type: 'quantity' },
+  { name: 'Amount', type: 'amount' },
+]
+const source = (fileName, columns, rows) => ({ fileName, readings: [{ columns, rows }] })
+const october = source('oct', fuelHeads, [['2026-10-01', 'T1', '10', '100'], ['2026-10-20', 'T2', '20', '200']])
+const november = source(
+  'nov',
+  [{ name: 'TRUCK NUMBER', type: 'text' }, { name: 'DATE', type: 'date' }, { name: 'Amounts', type: 'amount' }, { name: 'Litre', type: 'text' }],
+  [['T3', '05/11/2026', '300', ''], ['T1', '2/10/2026', '50', '']],
+)
+const joined = combineTables([october, november], { byDate: true })
+check('headings are matched by name, not by place', joined.table.columns, fuelHeads)
+check('all the rows are there, in date order', joined.table.rows, [
+  ['2026-10-01', 'T1', '10', '100'],
+  ['2/10/2026', 'T1', '', '50'],
+  ['2026-10-20', 'T2', '20', '200'],
+  ['05/11/2026', 'T3', '', '300'],
+])
+check('without date order the files follow each other', combineTables([october, november]).table.rows.map((r) => r[3]), [
+  '100', '200', '300', '50',
+])
+
+const other = source('drivers', [{ name: 'Driver', type: 'text' }, { name: 'Phone', type: 'text' }], [['A', '1']])
+check('a file of another style is left out, even when it is first', combineTables([other, october, november]).leftOut, ['drivers'])
+
+const extra = source('extra', [...fuelHeads, { name: 'Note', type: 'text' }], [['2026-12-01', 'T9', '1', '9', 'hello']])
+const withExtra = combineTables([october, extra])
+check('a column only one file has is kept', withExtra.table.rows.map((r) => r[4]), ['', '', 'hello'])
+check('and the person is told', withExtra.notes.length, 1)
+check(
+  'a small spelling difference is the same column',
+  combineTables([
+    source('a', [{ name: 'Date', type: 'date' }, { name: 'Maintainance', type: 'text' }], [['2026-01-01', '']]),
+    source('b', [{ name: 'Date', type: 'date' }, { name: 'Maintenance', type: 'amount' }], [['2026-01-02', '5']]),
+  ]).table.columns,
+  [{ name: 'Date', type: 'date' }, { name: 'Maintainance', type: 'amount' }],
+)
+
+const overlap = source('overlap', fuelHeads, [['20/10/2026', 'T2', '20.00', '200'], ['2026-10-21', 'T2', '5', '50']])
+check('a row in two files is noticed, however it is written', combineTables([october, overlap]).repeatedRows, 1)
+check('it is kept unless the person says otherwise', combineTables([october, overlap]).table.rows.length, 4)
+check('it can be left out', combineTables([october, overlap], { leaveOutRepeats: true }).table.rows.length, 3)
+const twice = source('twice', fuelHeads, [['2026-10-01', 'T1', '5', '5'], ['2026-10-01', 'T1', '5', '5']])
+check('two equal rows inside one file are not repeats', combineTables([twice]).repeatedRows, 0)
+const salary = (fileName, date) => source(fileName, fuelHeads, [[date, 'T1', '1', '1'], ['', 'Salary', '', '400000']])
+check('the same salary every month is not a repeat', combineTables([salary('s', '2026-09-28'), salary('o', '2026-10-17')]).repeatedRows, 0)
+const tripHeads = [{ name: 'Driver', type: 'text' }, { name: 'Trips', type: 'quantity' }]
+const trips = source('t1', tripHeads, [['A', '2'], ['B', '1']])
+check('without dates, equal rows in two months are not repeats', combineTables([trips, source('t2', tripHeads, [['A', '2'], ['B', '3']])]).repeatedRows, 0)
+check('but the same file picked twice is noticed', combineTables([trips, { ...trips, fileName: 't3' }]).repeatedRows, 2)
+
+const withTotals = buildTableFromSheet({
+  name: 'S',
+  rows: [
+    ['Date', 'Description', 'Fuel', 'Fine'],
+    ['2026-09-01', 'Diesel', '100', ''],
+    ['2026-09-02', 'Diesel', '50', ''],
+    ['', 'EXPENSES PER CATEGORY', '150', '0'],
+    ['', 'TOTAL EXPENSES', '150'],
+  ],
+})
+check('totals written under an Excel table are not rows', withTotals.table.rows.length, 2)
+check('the person is told which lines were left out', withTotals.notes.length, 1)
+check('an empty money column is still money', withTotals.table.columns[3].type, 'amount')
+
 console.log(`\n${passed} checks passed, ${failed} failed.`)
 if (failed > 0) process.exit(1)

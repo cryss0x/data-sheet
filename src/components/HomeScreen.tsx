@@ -95,7 +95,7 @@ export function HomeScreen({
           <Button kind="primary" big full onClick={onCreate}>
             + New document
           </Button>
-          <Button big full onClick={onImport}>
+          <Button big full title="Pick several files at once to put them into one document" onClick={onImport}>
             Import PDF or Excel
           </Button>
         </div>

@@ -81,18 +81,31 @@ export function toDateInputValue(value: CellValue | undefined): string {
   return ''
 }
 
+const MONTH_STARTS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+
 /**
- * A number that sorts dates correctly. Words like "July 2026" get a number from
- * the date, and text that cannot be understood gets 0 so it simply sorts first.
+ * A number that sorts dates correctly, or null when the text is not a date.
+ *
+ * The day always comes before the month, so "05/10/2026" is 5 October. That is
+ * how the calendar button reads it too; the browser alone would say 10 May.
  */
-export function dateSortNumber(value: CellValue | undefined): number {
+export function dateSortNumber(value: CellValue | undefined): number | null {
   const text = cellToText(value).trim()
-  if (text === '') return 0
-  const parsed = new Date(text)
-  if (!Number.isNaN(parsed.getTime())) return parsed.getTime()
-  // "July 2026" is understood by the browser; if not, try the first number found.
-  const firstNumber = Number.parseInt(text.replace(/[^0-9].*$/, ''), 10)
-  return Number.isFinite(firstNumber) ? firstNumber : 0
+  const iso = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\b/.exec(text)
+  if (iso) return Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]))
+
+  const dayFirst = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})$/.exec(text)
+  if (dayFirst) {
+    const year = Number(dayFirst[3])
+    return Date.UTC(year < 100 ? 2000 + year : year, Number(dayFirst[2]) - 1, Number(dayFirst[1]))
+  }
+
+  // "2, September, 2026", "September 2, 2026" and "July 2026".
+  const year = /\b(\d{4})\b/.exec(text)
+  const month = MONTH_STARTS.indexOf((/[a-z]{3,}/i.exec(text)?.[0] ?? '').slice(0, 3).toLowerCase())
+  if (!year || month < 0) return null
+  const day = /\b(\d{1,2})(?:st|nd|rd|th)?\b/i.exec(text)
+  return Date.UTC(Number(year[1]), month, day ? Number(day[1]) : 1)
 }
 
 /**
