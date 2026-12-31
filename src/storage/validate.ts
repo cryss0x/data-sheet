@@ -63,6 +63,7 @@ export function normaliseColumns(raw: unknown): Column[] {
       clean.link = { listName: column.link.listName, valueKey: column.link.valueKey }
     }
     if (column.countRows === true) clean.countRows = true
+    if (column.subtotal === true) clean.subtotal = true
     columns.push(clean)
   }
 

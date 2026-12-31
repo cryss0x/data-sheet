@@ -10,6 +10,8 @@ import { useMemo, useState } from 'react'
 import { APP_NAME, PRIVACY_NOTE } from '../constants'
 import type { SheetDocument } from '../types'
 import { formatDateTime, plural } from '../utils/format'
+import { REPORT_FORMATS } from './OrganizeDialog'
+import type { ReportFormat } from './OrganizeDialog'
 import { Badge, Button, Card, ConfirmDialog, NoteBox, TextField } from './ui'
 
 export function HomeScreen({
@@ -21,6 +23,7 @@ export function HomeScreen({
   onNextMonth,
   onImport,
   onImportScreenshots,
+  onOrganize,
   onDelete,
   onManageLists,
   onBackup,
@@ -37,6 +40,7 @@ export function HomeScreen({
   onNextMonth: (document: SheetDocument) => void
   onImport: () => void
   onImportScreenshots: () => void
+  onOrganize: (format: ReportFormat) => void
   onDelete: (id: string) => void
   onManageLists: () => void
   onBackup: () => void
@@ -113,6 +117,19 @@ export function HomeScreen({
           />
         </div>
       </div>
+
+      {/* New documents made out of the ones that are already there. */}
+      <Card className="mb-4 p-4">
+        <p className="text-sm font-bold text-ink-900">Organize documents</p>
+        <p className="mt-1 text-sm text-ink-500">Make a new document out of your monthly transport reports.</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {REPORT_FORMATS.map((format) => (
+            <Button key={format.value} title={format.help} onClick={() => onOrganize(format.value)}>
+              {format.label}
+            </Button>
+          ))}
+        </div>
+      </Card>
 
       {restoreMessage ? <NoteBox>{restoreMessage}</NoteBox> : null}
 

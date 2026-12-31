@@ -21,6 +21,8 @@ import { ImportScreenshotsDialog } from './components/ImportScreenshotsDialog'
 import { ListsScreen } from './components/ListsScreen'
 import { NewDocumentDialog } from './components/NewDocumentDialog'
 import { NextMonthDialog } from './components/NextMonthDialog'
+import { OrganizeDialog } from './components/OrganizeDialog'
+import type { ReportFormat } from './components/OrganizeDialog'
 import { SetupBanner } from './components/SetupBanner'
 import { AlertBox, Button, NoteBox } from './components/ui'
 import { useAppStore } from './hooks/useAppStore'
@@ -38,6 +40,7 @@ export default function App() {
   const [nextMonthFrom, setNextMonthFrom] = useState<SheetDocument | null>(null)
   const [importFiles, setImportFiles] = useState<File[] | null>(null)
   const [screenshots, setScreenshots] = useState<File[] | null>(null)
+  const [organizing, setOrganizing] = useState<ReportFormat | null>(null)
   const [rememberedFolder, setRememberedFolder] = useState(false)
   const [folderState, setFolderState] = useState(0) // used to re-read the remembered folder
 
@@ -209,6 +212,7 @@ export default function App() {
             onNextMonth={setNextMonthFrom}
             onImport={() => void startImport()}
             onImportScreenshots={() => void startScreenshots()}
+            onOrganize={setOrganizing}
             onDelete={(id) => void store.deleteDocument(id)}
             onManageLists={() => setScreen('lists')}
             onBackup={store.backupEverything}
@@ -300,6 +304,20 @@ export default function App() {
           onChooseMore={chooseScreenshots}
           onCreate={createFromScreenshots}
           onClose={() => setScreenshots(null)}
+        />
+      ) : null}
+
+      {organizing ? (
+        <OrganizeDialog
+          format={organizing}
+          documents={store.documents}
+          onChooseFiles={chooseImportFiles}
+          onCreate={store.createDocument}
+          onOpen={(id) => {
+            setOrganizing(null)
+            open(id)
+          }}
+          onClose={() => setOrganizing(null)}
         />
       ) : null}
 

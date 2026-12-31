@@ -12,11 +12,11 @@
  *   all the money.
  */
 
-import { useEffect, useRef } from 'react'
+import { Fragment, useEffect, useRef } from 'react'
 import type { CellValue, Column, DeletedRow, ListsFile, Row, SheetSettings } from '../types'
 import { formatNumber, plural } from '../utils/format'
 import type { GroupInfo, TotalsResult } from '../utils/totals'
-import { totalsCellText } from '../utils/totals'
+import { calculateSubtotals, grandTotalLine, subtotalLabelSpan, totalsCellText } from '../utils/totals'
 import { CellEditor } from './CellInputs'
 
 function SelectAllCheckbox({
@@ -93,6 +93,10 @@ export function DataTable({
     element?.focus()
   }
 
+  const subtotals = calculateSubtotals(columns, rows)
+  const labelSpan = subtotalLabelSpan(columns)
+  const lastLine = grandTotalLine(columns, settings, totals)
+
   const allSelected = rows.length > 0 && selectedRowIds.length === rows.length
   const someSelected = selectedRowIds.length > 0 && !allSelected
 
@@ -141,9 +145,10 @@ export function DataTable({
 
           {rows.map((row, rowIndex) => {
             const info = groups[rowIndex] ?? {}
+            const subtotal = subtotals.get(rowIndex)
             return (
+              <Fragment key={row.id}>
               <tr
-                key={row.id}
                 ref={(element) => {
                   rowRefs.current[row.id] = element
                 }}
@@ -217,6 +222,20 @@ export function DataTable({
                   </div>
                 </td>
               </tr>
+              {subtotal ? (
+                <tr className="bg-brand-50 text-sm font-bold text-brand-900">
+                  <td colSpan={labelSpan + 1} className="border border-slate-300 px-3 py-2 text-right">
+                    {subtotal.label}
+                  </td>
+                  {columns.slice(labelSpan).map((column) => (
+                    <td key={column.id} className="tabular border border-slate-300 px-3 py-2 text-right">
+                      {totalsCellText(column, subtotal.rows, subtotal.totals)}
+                    </td>
+                  ))}
+                  <td className="border border-slate-300" />
+                </tr>
+              ) : null}
+              </Fragment>
             )
           })}
         </tbody>
@@ -248,7 +267,7 @@ export function DataTable({
 
             <tr className="bg-brand-700 text-white">
               <td colSpan={columns.length + 2} className="border border-brand-800 px-3 py-3 text-center text-sm font-black tracking-widest">
-                GRAND TOTAL&nbsp;&nbsp;{formatNumber(totals.grandTotal)}
+                {lastLine.label}&nbsp;&nbsp;{formatNumber(lastLine.value)}
               </td>
             </tr>
 
@@ -263,7 +282,7 @@ export function DataTable({
         ) : null}
       </table>
 
-      {rows.length > 0 && totals.summedColumns.some((column) => column.type === 'quantity') ? (
+      {rows.length > 0 && !settings.grandTotalLabel && totals.summedColumns.some((column) => column.type === 'quantity') ? (
         <p className="border-t border-slate-200 bg-slate-50 px-4 py-2 text-xs text-ink-500">
           The grand total adds up the Amount columns only. Quantity columns (litres, trips and the like) are
           totalled above but are not part of the grand total.

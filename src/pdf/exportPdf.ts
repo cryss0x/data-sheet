@@ -16,12 +16,13 @@ import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import type { Column, Row, SheetDocument } from '../types'
 import { cellToText, formatDateTime, formatNumber, safeFileName } from '../utils/format'
-import { totalsCellText } from '../utils/totals'
+import { calculateSubtotals, grandTotalLine, subtotalLabelSpan, totalsCellText } from '../utils/totals'
 import type { GroupInfo, TotalsResult } from '../utils/totals'
 
 /** A colour used for the heading row: the same teal as the app. */
 const HEAD_COLOUR: [number, number, number] = [15, 118, 110]
 const TOTAL_COLOUR: [number, number, number] = [226, 232, 240]
+const SUBTOTAL_COLOUR: [number, number, number] = [204, 236, 232]
 const GRAND_COLOUR: [number, number, number] = [15, 118, 110]
 
 /** The text size that suits the number of columns, so nothing becomes unreadable. */
@@ -144,9 +145,10 @@ export function buildPdfDocument({
   })
   Object.assign(footerRows[1], perColumnCells)
 
+  const lastLine = grandTotalLine(columns, settings, totals)
   footerRows.push({
     0: {
-      content: `GRAND TOTAL: ${formatNumber(totals.grandTotal)}`,
+      content: `${lastLine.label}: ${formatNumber(lastLine.value)}`,
       colSpan: columns.length,
       styles: {
         fillColor: GRAND_COLOUR,
@@ -168,7 +170,20 @@ export function buildPdfDocument({
     })
   }
 
-  const body = rows.map((row, index) => bodyCells(row, columns, groups[index], settings.groupRows))
+  // The totals that stand between the rows, for example one for every month.
+  const subtotals = calculateSubtotals(columns, rows)
+  const labelSpan = subtotalLabelSpan(columns)
+  const body = rows.flatMap((row, index) => {
+    const line = bodyCells(row, columns, groups[index], settings.groupRows)
+    const subtotal = subtotals.get(index)
+    if (!subtotal) return [line]
+    const styles = { fillColor: SUBTOTAL_COLOUR, fontStyle: 'bold', halign: 'right' } as const
+    const cells: PdfRow = { 0: { content: subtotal.label, colSpan: labelSpan, styles } }
+    columns.slice(labelSpan).forEach((column, place) => {
+      cells[String(labelSpan + place)] = { content: totalsCellText(column, subtotal.rows, subtotal.totals), styles }
+    })
+    return [line, cells]
+  })
   body.push(...footerRows)
 
   autoTable(pdf, {

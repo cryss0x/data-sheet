@@ -75,6 +75,22 @@ read, so type those amounts in. For the best result, do not cut a message in
 half at the edge of a screenshot. The pictures are read on your own computer and
 are never sent anywhere.
 
+**To make a new document out of your transport reports.** On the home page, under
+**Organize documents**, pick a format:
+
+- **Trips by cargo** - the maize, molasses and spirit trips of every driver, with
+  a total for each month and a total of all months at the end.
+- **Trips of one driver** - everything one driver did, month by month.
+
+Transport reports that are already in the app are listed. Click **+ Add PDF or
+Excel files** for the others; you can pick all the months at once. The month
+comes from the title, and you can correct it. When one month has two different
+reports, the app shows what is different and asks which one is right. A trip that
+does not say what was carried, such as `Trip to Dar es Salaam`, is not counted as
+a cargo unless you choose one for it. If you imported a transport report into the
+app before this was added, import its PDF again: older imports could put a trip
+under the wrong driver.
+
 **To keep it safe.** Put the folder you chose in Google Drive, OneDrive or
 Dropbox and your documents follow you to the other computer. Click **Back up
 everything** on the home page for a single file you can keep as a spare.
@@ -115,6 +131,10 @@ newest first. Neither one changes the order in your file.
 **Rows in the wrong place?** Tick the boxes in front of the rows, then click
 **↑ Move up** or **↓ Move down**. Several rows move together. This does change the
 order in your file.
+
+**A total for every month?** In **Design columns**, tick **Show a total each time
+this changes** on the month or date column. Rows of the same month must be under
+each other.
 
 **A report in date order?** Tick **Export in date order**. The PDF and the printed
 page then start with the oldest date, and your own order on screen stays as it

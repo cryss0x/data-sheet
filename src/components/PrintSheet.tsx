@@ -8,10 +8,11 @@
  * This part is hidden on screen and only appears when printing.
  */
 
+import { Fragment } from 'react'
 import type { Column, Row, SheetSettings } from '../types'
 import { cellToList, cellToText, formatDateTime, formatNumber } from '../utils/format'
 import type { GroupInfo, TotalsResult } from '../utils/totals'
-import { totalsCellText } from '../utils/totals'
+import { calculateSubtotals, grandTotalLine, subtotalLabelSpan, totalsCellText } from '../utils/totals'
 
 export function PrintSheet({
   title,
@@ -31,6 +32,10 @@ export function PrintSheet({
   settings: SheetSettings
 }) {
   const isNumberColumn = (column: Column) => column.type === 'amount' || column.type === 'quantity'
+
+  const subtotals = calculateSubtotals(columns, rows)
+  const labelSpan = subtotalLabelSpan(columns)
+  const lastLine = grandTotalLine(columns, settings, totals)
 
   const covered = (rowIndex: number, columnId: string) => {
     for (let back = 1; back <= rowIndex; back += 1) {
@@ -63,8 +68,11 @@ export function PrintSheet({
           </tr>
         </thead>
         <tbody>
-          {rows.map((row, rowIndex) => (
-            <tr key={row.id}>
+          {rows.map((row, rowIndex) => {
+            const subtotal = subtotals.get(rowIndex)
+            return (
+            <Fragment key={row.id}>
+            <tr>
               {columns.map((column) => {
                 if (covered(rowIndex, column.id)) return null
                 const span = settings.groupRows ? (groups[rowIndex]?.[column.id] ?? 1) : 1
@@ -86,7 +94,21 @@ export function PrintSheet({
                 )
               })}
             </tr>
-          ))}
+            {subtotal ? (
+              <tr className="font-bold">
+                <td colSpan={labelSpan} className="border border-slate-400 bg-slate-100 px-1.5 py-1 text-right">
+                  {subtotal.label}
+                </td>
+                {columns.slice(labelSpan).map((column) => (
+                  <td key={column.id} className="border border-slate-400 bg-slate-100 px-1.5 py-1 text-right">
+                    {totalsCellText(column, subtotal.rows, subtotal.totals)}
+                  </td>
+                ))}
+              </tr>
+            ) : null}
+            </Fragment>
+            )
+          })}
         </tbody>
         <tfoot>
           <tr>
@@ -111,7 +133,7 @@ export function PrintSheet({
               colSpan={columns.length}
               className="border border-slate-500 bg-slate-700 px-1.5 py-1.5 text-center font-black text-white"
             >
-              GRAND TOTAL&nbsp;&nbsp;{formatNumber(totals.grandTotal)}
+              {lastLine.label}&nbsp;&nbsp;{formatNumber(lastLine.value)}
             </td>
           </tr>
           {settings.showRowCount ? (

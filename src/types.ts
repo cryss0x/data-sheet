@@ -44,6 +44,11 @@ export interface Column {
    * Useful for columns like "Number of Trips" where a count is what you want.
    */
   countRows?: boolean
+  /**
+   * Show a total every time the value of this column changes, for example one
+   * total for each month.
+   */
+  subtotal?: boolean
 }
 
 /** One cell. Either plain text, or several words for a "multi" column. */
@@ -74,6 +79,11 @@ export interface SheetSettings {
   sortMode: 'none' | 'date-asc' | 'date-desc'
   /** Put the rows in date order in the PDF and on paper, whatever the order on screen. */
   exportByDate: boolean
+  /**
+   * When this is filled in, the last line has this name and adds up the Quantity
+   * columns ("TOTAL TRIPS") instead of the money. Used by the trip reports.
+   */
+  grandTotalLabel?: string
 }
 
 export interface SheetDocument {

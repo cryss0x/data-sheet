@@ -14,7 +14,7 @@ import { PRIVACY_NOTE } from '../constants'
 import type { DeletedRow, ListsFile, Row, SheetDocument, SheetSettings } from '../types'
 import { formatNumber, plural } from '../utils/format'
 import { applyLinks } from '../utils/links'
-import { calculateGroups, calculateTotals, filterRows, sortRows } from '../utils/totals'
+import { calculateGroups, calculateTotals, filterRows, grandTotalLine, sortRows } from '../utils/totals'
 import type { RowFilter } from '../utils/totals'
 import { ColumnDesigner } from './ColumnDesigner'
 import { DataTable } from './DataTable'
@@ -116,6 +116,7 @@ export function EditorScreen({
   const hasDateColumn = columns.some((column) => column.type === 'date')
 
   const totals = useMemo(() => calculateTotals(columns, visibleRows), [columns, visibleRows])
+  const lastLine = grandTotalLine(columns, settings, totals)
 
   const visibleIds = visibleRows.map((row) => row.id)
   const selectedVisibleIds = visibleIds.filter((id) => selectedRowIds.includes(id))
@@ -422,7 +423,7 @@ export function EditorScreen({
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-ink-500">
-            {plural(rows.length, 'row')} saved · grand total {formatNumber(totals.grandTotal)} · {PRIVACY_NOTE}
+            {plural(rows.length, 'row')} saved · {lastLine.label.toLowerCase()} {formatNumber(lastLine.value)} · {PRIVACY_NOTE}
           </p>
           <Button kind="danger" onClick={() => setAskingDeleteDocument(true)}>
             Delete this document

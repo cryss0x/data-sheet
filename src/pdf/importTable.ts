@@ -45,6 +45,14 @@ export interface PdfLine {
   words: PdfWord[]
 }
 
+/** A drawn line of the table: the border above or below one or more boxes. */
+export interface PdfRule {
+  page: number
+  y: number
+  start: number
+  end: number
+}
+
 /** One stand-alone piece of a line: a cell of the heading row. */
 export interface PdfCell {
   text: string
@@ -72,6 +80,9 @@ const FOOTER_LINES = [
   /^made on /i,
   /^totals per column$/i,
   /^grand total\b/i,
+  /^total(\s+[\d,.]+)*$/i,
+  /^total for\b/i,
+  /^total trips\b/i,
   /^rows with details\b/i,
   /^expenses per category(\s+[\d,.]+)*$/i,
   /^total expenses?(\s+[\d,.]+)*$/i,
@@ -269,11 +280,63 @@ export function detectColumnType(name: string, values: string[]): ColumnType {
   return 'text'
 }
 
+/** A row that was found, and where on the page it is. */
+interface PlacedRow {
+  page: number
+  y: number
+  values: string[]
+}
+
 /**
- * Builds the table from the lines of the file, in reading order.
+ * Puts a value that is stretched over several rows on the first of those rows.
+ *
+ * In a report, one driver can have two trips under each other, with the name
+ * written once in the middle: on a line of its own between the two, or beside
+ * the last one. Only the drawn borders say which rows belong to the name, so
+ * without borders nothing is changed.
+ */
+function settleMergedCells(rows: PlacedRow[], header: PdfCell[], rules: PdfRule[]): PlacedRow[] {
+  const gone = new Set<PlacedRow>()
+
+  for (const page of new Set(rows.map((row) => row.page))) {
+    const onPage = rows.filter((row) => row.page === page)
+    // The heights at which every column has a border, from top to bottom.
+    const borders = header.map((cell) => {
+      const middle = (cell.start + cell.end) / 2
+      const heights = rules
+        .filter((rule) => rule.page === page && rule.start <= middle && rule.end >= middle)
+        .map((rule) => rule.y)
+        .sort((a, b) => b - a)
+      return heights.filter((y, index) => index === 0 || heights[index - 1] - y > 2)
+    })
+
+    borders.forEach((heights, column) => {
+      for (let index = 1; index < heights.length; index += 1) {
+        const [top, bottom] = [heights[index - 1], heights[index]]
+        // It is only stretched when another column has a border inside it;
+        // otherwise it is a tall box with several lines of writing.
+        if (!borders.some((other) => other.some((y) => y < top - 2 && y > bottom + 2))) continue
+        const inside = onPage.filter((row) => row.y < top && row.y > bottom && !gone.has(row))
+        const holder = inside.find((row) => row.values[column] !== '')
+        if (!holder || inside.length < 2) continue
+        const value = holder.values[column]
+        holder.values[column] = ''
+        if (holder.values.every((text) => text === '')) gone.add(holder)
+        const first = inside.find((row) => !gone.has(row)) ?? holder
+        gone.delete(first)
+        first.values[column] = value
+      }
+    })
+  }
+  return rows.filter((row) => !gone.has(row))
+}
+
+/**
+ * Builds the table from the lines of the file, in reading order. `rules` are
+ * the drawn borders of the table, when the file has them.
  * Throws a NoTableError when the file has no table we can show.
  */
-export function buildTableFromLines(lines: PdfLine[]): ParsedTable {
+export function buildTableFromLines(lines: PdfLine[], rules: PdfRule[] = []): ParsedTable {
   // Only lines with real words in them are looked at.
   const entries = lines
     .map((line) => {
@@ -307,16 +370,16 @@ export function buildTableFromLines(lines: PdfLine[]): ParsedTable {
   // before it.
   const slack = Math.max(2, Math.min(6, median(header.cells.map((cell) => cell.end - cell.start)) * 0.1))
 
-  const rows: string[][] = []
-  let current: { page: number; y: number; height: number; values: string[] } | null = null
+  const placed: PlacedRow[] = []
+  let current: { page: number; top: number; y: number; height: number; values: string[] } | null = null
   let skipNextLine = false
 
   const finishRow = () => {
-    if (current) rows.push(current.values)
+    if (current) placed.push({ page: current.page, y: current.top, values: current.values })
     current = null
   }
 
-  for (let index = headerIndex + 1; index < entries.length && rows.length < MAX_ROWS; index += 1) {
+  for (let index = headerIndex + 1; index < entries.length && placed.length < MAX_ROWS; index += 1) {
     const entry = entries[index]
     const text = entry.cells
       .map((cell) => cell.text.trim())
@@ -386,9 +449,10 @@ export function buildTableFromLines(lines: PdfLine[]): ParsedTable {
     }
 
     finishRow()
-    current = { page: entry.line.page, y: entry.line.y, height: entry.height, values }
+    current = { page: entry.line.page, top: entry.line.y, y: entry.line.y, height: entry.height, values }
   }
   finishRow()
+  const rows = settleMergedCells(placed, header.cells, rules).map((row) => row.values)
 
   if (rows.length === 0) {
     throw new NoTableError('Nothing was found under the headings in this PDF, so there are no rows to import.')

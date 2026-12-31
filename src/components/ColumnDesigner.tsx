@@ -178,6 +178,21 @@ export function ColumnDesigner({
                 </div>
               ) : null}
 
+              {column.type === 'date' || column.type === 'text' || column.type === 'pick' ? (
+                <div className="mt-2">
+                  <Checkbox
+                    checked={column.subtotal === true}
+                    onChange={(checked) =>
+                      // Only one column can do this, or the totals would mix.
+                      setDraft((current) =>
+                        current.map((item) => ({ ...item, subtotal: checked && item.id === column.id ? true : undefined })),
+                      )
+                    }
+                    label="Show a total each time this changes, for example for every month"
+                  />
+                </div>
+              ) : null}
+
               {column.type === 'pick' || column.type === 'multi' || column.type === 'text' ? (
                 <div className="mt-2 rounded-lg border border-slate-200 bg-white p-2.5">
                   <Checkbox

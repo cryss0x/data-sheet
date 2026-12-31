@@ -1095,5 +1095,97 @@ check('two screenshots that overlap give every message once', read(
 ).entries.map((entry) => entry.date), ['2026-12-03', '2026-12-07'])
 check('the same request on another day is a new row', readRows(extraTrip, ['Tarehe 11'], extraTrip, ['Tarehe 16']).length, 2)
 
+section('19. New documents out of the transport reports')
+{
+  const { buildTableFromLines, groupIntoLines } = await import('../src/pdf/importTable.ts')
+  const { calculateSubtotals, calculateTotals: addUp, calculateGroups: group, grandTotalLine } = await import('../src/utils/totals.ts')
+  const trips = await import('../src/utils/tripReports.ts')
+
+  // A drawn table: two trips share one name, written in the middle of them.
+  const word = (str, x, y) => ({ page: 1, str, x, y, end: x + str.length * 5, height: 10 })
+  const words = [
+    word('DRIVER', 0, 200), word('DESCRIPTION', 100, 200), word('NUMBER OF TRIP', 300, 200),
+    word('ASHA ALI', 0, 180), word('Transport of Maize From Iringa', 100, 180), word('3', 340, 180),
+    word('Transport of Spirit To Dodoma', 100, 160), word('7', 340, 160),
+    word('MUSA SAID', 0, 150),
+    word('Trip to Arusha', 100, 140), word('1', 340, 140),
+    word('TOTAL', 0, 110), word('11', 340, 110),
+  ]
+  const rule = (y, start, end) => ({ page: 1, y, start, end })
+  const rules = [rule(195, 0, 400), rule(173, 0, 400), rule(153, 100, 400), rule(132, 0, 400)]
+  check('a name written between its two trips goes on the first of them', buildTableFromLines(groupIntoLines(words), rules).rows, [
+    ['ASHA ALI', 'Transport of Maize From Iringa', '3'],
+    ['MUSA SAID', 'Transport of Spirit To Dodoma', '7'],
+    ['', 'Trip to Arusha', '1'],
+  ])
+  check('without drawn borders nothing is moved', buildTableFromLines(groupIntoLines(words)).rows.length, 4)
+
+  const columns = ['SN', 'DRIVER NAME', 'TRUCK NUMBER', 'DESCRIPTION', 'NUMBER OF TRIP']
+  const report = (title, rows) => ({ title, columns, rows })
+  const read = (rows) => trips.readTrips(report('', rows)).trips
+  const august = read([
+    ['1', 'ASHA ALI', 'T111 AAA', 'Transporting Molasses From Kagera,', '4'],
+    ['2', 'MUSA SAID', 'T222 BBB', 'Transporting Spirit From Moshi To Dar', '5'],
+    ['', '', '', 'Transporting Kiwingu From Mwanga to Mwanza', '1'],
+    ['', 'TOTAL', '', '', '10'],
+  ])
+  const september = read([
+    ['1', 'ASHA ALI', 'T111 AAA', 'Transport of Molasses From Kagera', '1'],
+    ['', '', '', 'Tranport of Maize From Njombe', '3'],
+    ['2', 'MUSA SAID', 'T222 BBB', 'Trip to Dar es Salaam', '6'],
+    ['3', 'JUMA AND ASHA ALI', 'T333 CCC', 'Transport of Maize From Njombe', '2'],
+    ['4', 'JUMA', 'T333 CCC', "Rescure Musa's Cargo ( T222 BBB )", '1'],
+  ])
+  check('an empty name is the driver above, and the total line is no trip', august.map((t) => `${t.driver}|${t.cargo}|${t.trips}`), [
+    'ASHA ALI|Molasses|4', 'MUSA SAID|Spirit|5', 'MUSA SAID|Kiwingu|1',
+  ])
+  check('a cargo is only named when it is written', september.map((t) => t.cargo), ['Molasses', 'Maize', '', 'Maize', ''])
+  check('a name on a row of its own is refused, not guessed', 'problem' in trips.readTrips(report('', [['', '', '', 'Trip to Arusha', '2'], ['1', 'ASHA ALI', '', '', '']])), true)
+  check('other documents are not transport reports', trips.isTransportReport(['Date', 'Truck', 'Amount']), false)
+
+  check('the month comes from the title', [
+    trips.monthOfTitle('TRANSPORT REPORT FOR AUGUST – ABC LTD.', new Date(2026, 11, 31)),
+    trips.monthOfTitle('TRANSPORT REPORT FOR DECEMBER – ABC LTD.', new Date(2027, 0, 4)),
+    trips.monthOfTitle('TRANSPORT REPORT FOR MAY 2025', new Date(2026, 11, 31)),
+    trips.monthOfTitle('TRANSPORT REPORT', new Date(2026, 11, 31)),
+  ], ['2026-08', '2026-12', '2025-05', ''])
+  check('two versions of a month are compared', trips.differences(august, august.map((t) => (t.cargo === 'Spirit' ? { ...t, trips: 4 } : t))), [
+    'MUSA SAID, Transporting Spirit From Moshi To Dar: 5 or 4',
+  ])
+
+  const months = [
+    { month: '2026-09', title: 'TRANSPORT REPORT FOR SEPTEMBER – ABC LTD.', trips: september },
+    { month: '2026-08', title: 'TRANSPORT REPORT FOR AUGUST – ABC LTD.', trips: august },
+  ]
+  const cells = (document) => document.rows.map((r) => document.columns.map((c) => r.values[c.id]).join('|'))
+  const cargo = trips.makeCargoReport(months, ['Maize', 'Molasses', 'Spirit'])
+  check('trips per driver, month and cargo', cells(cargo), [
+    'August 2026|1|ASHA ALI|T111 AAA||4|',
+    'August 2026|2|MUSA SAID|T222 BBB|||5',
+    'September 2026|1|ASHA ALI|T111 AAA|3|1|',
+    'September 2026|2|JUMA AND ASHA ALI|T333 CCC|2||',
+  ])
+  check('the title says what and when', cargo.title, 'MAIZE, MOLASSES AND SPIRIT TRIPS FROM AUGUST TO SEPTEMBER 2026 – ABC LTD.')
+  const parts = [...calculateSubtotals(cargo.columns, cargo.rows)].map(([at, part]) => [at, part.label, ...cargo.columns.slice(4).map((c) => part.totals.perColumn[c.id] ?? 0)])
+  check('every month has its own total', parts, [[1, 'TOTAL FOR AUGUST 2026', 0, 4, 5], [3, 'TOTAL FOR SEPTEMBER 2026', 5, 1, 0]])
+  check('and the last line adds up all the months', grandTotalLine(cargo.columns, cargo.settings, addUp(cargo.columns, cargo.rows)), { label: 'TOTAL TRIPS', value: 15 })
+  const chosen = trips.withChosenCargo(months, { [trips.unnamedKey(september[2])]: 'Spirit' })
+  check('a cargo chosen by the person is counted', trips.listCargo(chosen).find((c) => c.cargo === 'Spirit').trips, 11)
+
+  check('two names in one box are two drivers', trips.listDrivers(months), ['ASHA ALI', 'JUMA', 'MUSA SAID'])
+  check('one driver, every trip, also the shared ones', cells(trips.makeDriverReport(months, 'ASHA ALI')), [
+    'August 2026|T111 AAA|Transporting Molasses From Kagera|4',
+    'September 2026|T111 AAA|Transport of Molasses From Kagera|1',
+    'September 2026|T111 AAA|Tranport of Maize From Njombe|3',
+    'September 2026|T333 CCC|Transport of Maize From Njombe (JUMA AND ASHA ALI)|2',
+  ])
+
+  const kept = normaliseDocument(JSON.parse(JSON.stringify(cargo)))
+  check('the totals are still there after saving and opening', [kept.columns[0].subtotal, kept.settings.grandTotalLabel], [true, 'TOTAL TRIPS'])
+  const oneTruck = [col('Month', 'text', { subtotal: true }), col('Truck', 'text'), col('Trips', 'quantity')]
+  const sameTruck = ['May', 'May', 'June'].map((month) => row({ month, truck: 'T111 AAA', trips: '1' }))
+  check('a stretched cell stops at a total', group(oneTruck, sameTruck).map((info) => info.truck), [2, 1, 1])
+}
+
 console.log(`\n${passed} checks passed, ${failed} failed.`)
 if (failed > 0) process.exit(1)

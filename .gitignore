@@ -6,3 +6,6 @@ dist/
 Thumbs.db
 *.tsbuildinfo
 .vercel/
+
+# Real records (names, salaries, phone numbers): never upload these
+/docs/

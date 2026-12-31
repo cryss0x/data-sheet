@@ -104,6 +104,56 @@ export function countFilled(rows: Row[], columnId: string): number {
   return count
 }
 
+/** A total that stands between the rows, for example for one month. */
+export interface Subtotal {
+  label: string
+  rows: Row[]
+  totals: TotalsResult
+}
+
+/**
+ * The totals that stand between the rows, by the number of the row they come
+ * after. There is one each time the value of the "subtotal" column changes.
+ */
+export function calculateSubtotals(columns: Column[], rows: Row[]): Map<number, Subtotal> {
+  const found = new Map<number, Subtotal>()
+  const by = columns.find((column) => column.subtotal)
+  if (!by) return found
+  const valueAt = (index: number) => cellToText(rows[index]?.values[by.id]).trim()
+  let start = 0
+  for (let index = 0; index < rows.length; index += 1) {
+    const last = index === rows.length - 1
+    if (!last && (valueAt(index + 1) === valueAt(index) || isSameWord(valueAt(index + 1), valueAt(index)))) continue
+    const part = rows.slice(start, index + 1)
+    found.set(index, {
+      label: `TOTAL FOR ${valueAt(index).toUpperCase() || 'THE ROWS ABOVE'}`,
+      rows: part,
+      totals: calculateTotals(columns, part),
+    })
+    start = index + 1
+  }
+  return found
+}
+
+/** How many columns the words of a subtotal can use: up to the first number. */
+export function subtotalLabelSpan(columns: Column[]): number {
+  const first = columns.findIndex((column) => column.type === 'amount' || column.type === 'quantity')
+  return first < 0 ? columns.length : Math.max(1, first)
+}
+
+/** The very last line: all the money, or all the trips. */
+export function grandTotalLine(
+  columns: Column[],
+  settings: SheetDocument['settings'],
+  totals: TotalsResult,
+): { label: string; value: number } {
+  if (!settings.grandTotalLabel) return { label: 'GRAND TOTAL', value: totals.grandTotal }
+  const value = columns
+    .filter((column) => column.type === 'quantity')
+    .reduce((sum, column) => sum + (totals.perColumn[column.id] ?? 0), 0)
+  return { label: settings.grandTotalLabel, value }
+}
+
 /** How many lines one cell covers when "Group rows" is switched on. */
 export interface GroupInfo {
   [columnId: string]: number
@@ -118,6 +168,8 @@ export interface GroupInfo {
  * because each row has its own money or litres in it.
  */
 export function calculateGroups(columns: Column[], rows: Row[]): GroupInfo[] {
+  // A cell is never stretched over a total that stands between the rows.
+  const subtotals = calculateSubtotals(columns, rows)
   return rows.map((row, rowIndex) => {
     const info: GroupInfo = {}
     for (const column of columns) {
@@ -132,7 +184,7 @@ export function calculateGroups(columns: Column[], rows: Row[]): GroupInfo[] {
       }
       let span = 1
       // Look ahead while the rows below hold exactly the same words.
-      while (rowIndex + span < rows.length) {
+      while (rowIndex + span < rows.length && !subtotals.has(rowIndex + span - 1)) {
         const next = rows[rowIndex + span].values[column.id]
         if (!isSameWord(mine, cellToText(next))) break
         span += 1
