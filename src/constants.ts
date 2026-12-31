@@ -44,6 +44,7 @@ export const DEFAULT_SETTINGS: SheetSettings = {
   repeatLast: true,
   showRowCount: false,
   sortMode: 'none',
+  exportByDate: false,
 }
 
 /**

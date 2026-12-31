@@ -77,6 +77,11 @@ const FOOTER_LINES = [
   /^total expenses?(\s+[\d,.]+)*$/i,
 ]
 
+/** Is this line a total or a page footer, rather than a row of the table? */
+export function isFooterLine(text: string): boolean {
+  return FOOTER_LINES.some((pattern) => pattern.test(text.trim()))
+}
+
 /** Heading words that mean "money", so the column goes into the grand total. */
 const MONEY_NAME =
   /amount|total|price|cost|salary|wage|fuel|expense|fee|fine|money|income|revenue|balance|charge|tax|payment|mileage|maintenance|maintainance|maintainence|maintanance|maintance|offence|spare parts/i
@@ -325,7 +330,7 @@ export function buildTableFromLines(lines: PdfLine[]): ParsedTable {
       finishRow()
       continue
     }
-    if (FOOTER_LINES.some((pattern) => pattern.test(text))) {
+    if (isFooterLine(text)) {
       if (/^totals per column$/i.test(text)) skipNextLine = true
       finishRow()
       continue

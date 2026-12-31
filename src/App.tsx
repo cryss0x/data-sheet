@@ -25,7 +25,7 @@ import { AlertBox, Button, NoteBox } from './components/ui'
 import { useAppStore } from './hooks/useAppStore'
 import { FolderStore } from './storage/folderStore'
 import type { SheetDocument } from './types'
-import { chooseFileToOpen } from './utils/download'
+import { chooseFilesToOpen } from './utils/download'
 
 type Screen = 'home' | 'editor' | 'lists'
 
@@ -35,7 +35,7 @@ export default function App() {
   const [openId, setOpenId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [nextMonthFrom, setNextMonthFrom] = useState<SheetDocument | null>(null)
-  const [importFile, setImportFile] = useState<File | null>(null)
+  const [importFiles, setImportFiles] = useState<File[] | null>(null)
   const [rememberedFolder, setRememberedFolder] = useState(false)
   const [folderState, setFolderState] = useState(0) // used to re-read the remembered folder
 
@@ -105,17 +105,21 @@ export default function App() {
 
   // ------------------------------------------------- importing a PDF or Excel
 
-  /** Asks for a PDF or Excel file on this computer, then shows what was found in it. */
-  const chooseFileToImport = async () => {
-    const file = await chooseFileToOpen(
+  /** Asks for one or more PDF or Excel files on this computer. */
+  const chooseImportFiles = () =>
+    chooseFilesToOpen(
       '.pdf,.xlsx,.xls,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     )
-    if (file) setImportFile(file)
+
+  /** Asks for the files, then shows what was found in them. */
+  const startImport = async () => {
+    const files = await chooseImportFiles()
+    if (files.length > 0) setImportFiles(files)
   }
 
   const importDocument = async (document: SheetDocument) => {
     const made = await openNewDocument(document)
-    setImportFile(null)
+    setImportFiles(null)
     return made
   }
 
@@ -182,7 +186,7 @@ export default function App() {
             onOpen={open}
             onCreate={() => setCreating(true)}
             onNextMonth={setNextMonthFrom}
-            onImport={() => void chooseFileToImport()}
+            onImport={() => void startImport()}
             onDelete={(id) => void store.deleteDocument(id)}
             onManageLists={() => setScreen('lists')}
             onBackup={store.backupEverything}
@@ -220,6 +224,9 @@ export default function App() {
             onDeleteRows={(rowIds) => store.deleteRows(openDocument.id, rowIds)}
             onUndoDeleteRows={(rows) => store.undoDeleteRows(openDocument.id, rows)}
             onDuplicateRow={(rowId) => store.duplicateRow(openDocument.id, rowId)}
+            onMoveRows={(rowIds, visibleIds, direction) =>
+              store.moveRows(openDocument.id, rowIds, visibleIds, direction)
+            }
             onSetColumns={(columns) => store.setColumns(openDocument.id, columns)}
             onSetSettings={(settings) => store.setSettings(openDocument.id, settings)}
             onCreateListValue={store.addListValue}
@@ -263,12 +270,13 @@ export default function App() {
         />
       ) : null}
 
-      {importFile ? (
+      {importFiles ? (
         <ImportDocumentDialog
-          file={importFile}
+          files={importFiles}
+          onChooseMore={chooseImportFiles}
           knownTrucks={(store.lists.lists.find((list) => list.name === 'Trucks')?.items ?? []).map((item) => item.value)}
           onImport={importDocument}
-          onClose={() => setImportFile(null)}
+          onClose={() => setImportFiles(null)}
         />
       ) : null}
     </div>

@@ -26,7 +26,7 @@
  * checks in scripts/check.mjs can test it directly.
  */
 
-import { NoTableError, detectColumnType, settleUnitPrices } from '../pdf/importTable'
+import { NoTableError, detectColumnType, isFooterLine, settleUnitPrices } from '../pdf/importTable'
 import type { ParsedTable } from '../pdf/importTable'
 import { formatNumber } from '../utils/format'
 import { excelSerialToIso } from './readXlsx'
@@ -462,12 +462,27 @@ export function buildTableFromPlainSheet(sheet: XlsxSheet): SheetImport {
       tableRows.map((row) => row[index]),
     ),
   }))
+  // Totals written under the table are not rows: this app adds up by itself,
+  // and keeping them would count all the money twice. They are only left out
+  // after the types are known, because they help to recognise money columns.
+  const leftOut: string[] = []
+  const realRows = tableRows.filter((row, index) => {
+    const words = row.filter((text) => text !== '')
+    const underTotals = index > 0 && /^totals per column$/i.test(tableRows[index - 1].join(' ').trim())
+    if (!isFooterLine(words.join(' ')) && !(underTotals && words.every(isNumber))) return true
+    if (!isNumber(words[0])) leftOut.push(words[0])
+    return false
+  })
+  const keepAll = realRows.length === 0
   // A title written alone on a line above the headings, if there is one.
   const titleRow = rows.slice(0, headerRow).find((row) => filled(row) === 1)
   return {
-    table: { columns: settleUnitPrices(columns), rows: tableRows },
+    table: { columns: settleUnitPrices(columns), rows: keepAll ? tableRows : realRows },
     title: titleRow ? (titleRow.find((text) => text.trim() !== '') ?? '').trim() : '',
-    notes: [],
+    notes:
+      leftOut.length > 0 && !keepAll
+        ? [`Left out because the app adds up by itself: ${leftOut.map((label) => `“${label}”`).join(', ')}.`]
+        : [],
     warnings: [],
   }
 }

@@ -39,6 +39,7 @@ export function EditorScreen({
   onDeleteRows,
   onUndoDeleteRows,
   onDuplicateRow,
+  onMoveRows,
   onSetColumns,
   onSetSettings,
   onCreateListValue,
@@ -63,6 +64,7 @@ export function EditorScreen({
   onDeleteRows: (rowIds: string[]) => DeletedRow[]
   onUndoDeleteRows: (rows: DeletedRow[]) => void
   onDuplicateRow: (rowId: string) => void
+  onMoveRows: (rowIds: string[], visibleIds: string[], direction: 'up' | 'down') => void
   onSetColumns: (columns: SheetDocument['columns']) => void
   onSetSettings: (settings: Partial<SheetSettings>) => void
   onCreateListValue: (listName: string, value: string) => void
@@ -87,9 +89,10 @@ export function EditorScreen({
   const [message, setMessage] = useState<string | null>(null)
 
   // The rows the user can look at: filtered and sorted, but the saved order is
-  // never changed by looking at them.
+  // never changed by looking at them. Sorting comes first, because a row without
+  // a date needs to see the row above it, even when that one is filtered out.
   const visibleRows = useMemo(
-    () => sortRows(filterRows(rows, filters), settings.sortMode, columns),
+    () => filterRows(sortRows(rows, settings.sortMode, columns), filters),
     [columns, filters, rows, settings.sortMode],
   )
 
@@ -99,9 +102,29 @@ export function EditorScreen({
     [columns, settings.groupRows, visibleRows],
   )
 
+  // The rows in the order they go into the PDF and onto paper. An order chosen
+  // for the screen always wins; otherwise the date order can be asked for.
+  const exportByDate = settings.exportByDate && settings.sortMode === 'none'
+  const exportRows = useMemo(
+    () => (exportByDate ? filterRows(sortRows(rows, 'date-asc', columns), filters) : visibleRows),
+    [columns, exportByDate, filters, rows, visibleRows],
+  )
+  const exportGroups = useMemo(
+    () => (exportByDate && settings.groupRows ? calculateGroups(columns, exportRows) : groups),
+    [columns, exportByDate, exportRows, groups, settings.groupRows],
+  )
+  const hasDateColumn = columns.some((column) => column.type === 'date')
+
   const totals = useMemo(() => calculateTotals(columns, visibleRows), [columns, visibleRows])
 
-  const selectedVisibleIds = visibleRows.map((row) => row.id).filter((id) => selectedRowIds.includes(id))
+  const visibleIds = visibleRows.map((row) => row.id)
+  const selectedVisibleIds = visibleIds.filter((id) => selectedRowIds.includes(id))
+
+  // Rows can only be moved by hand while they are shown in their own order. A
+  // block that is already at the very top or bottom cannot go any further.
+  const canMove = settings.sortMode === 'none'
+  const atTop = selectedVisibleIds.every((id, index) => id === visibleIds[index])
+  const atBottom = selectedVisibleIds.every((id, index) => id === visibleIds[visibleIds.length - selectedVisibleIds.length + index])
 
   // Only the columns that make sense to filter by (drop-down columns).
   const filterableColumns = columns.filter((column) => column.type === 'pick' || column.type === 'multi')
@@ -129,7 +152,6 @@ export function EditorScreen({
   }
 
   const toggleAllRows = (checked: boolean) => {
-    const visibleIds = visibleRows.map((row) => row.id)
     setSelectedRowIds((current) =>
       checked
         ? Array.from(new Set([...current, ...visibleIds]))
@@ -156,7 +178,7 @@ export function EditorScreen({
     // quick to open.
     setMessage('Making your PDF…')
     const { exportDocumentToPdf } = await import('../pdf/exportPdf')
-    exportDocumentToPdf({ document, rows: visibleRows, groups, totals })
+    exportDocumentToPdf({ document, rows: exportRows, groups: exportGroups, totals })
     setMessage(null)
   }
 
@@ -229,11 +251,37 @@ export function EditorScreen({
         ) : null}
 
         {selectedVisibleIds.length > 0 ? (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-brand-200 bg-brand-50 p-3">
-            <p className="text-sm font-bold text-brand-900">
-              {plural(selectedVisibleIds.length, 'row')} selected
-            </p>
+          <div className="sticky top-2 z-20 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-brand-200 bg-brand-50 p-3 shadow-md">
+            <div>
+              <p className="text-sm font-bold text-brand-900">
+                {plural(selectedVisibleIds.length, 'row')} selected
+              </p>
+              {!canMove ? (
+                <p className="text-xs text-ink-700">
+                  To move rows, set “Show rows in date order” to “As I entered them”.
+                </p>
+              ) : exportByDate && hasDateColumn ? (
+                <p className="text-xs text-ink-700">
+                  The PDF and the printed page are still put in date order. Untick “Export in date order” to keep
+                  your own order there too.
+                </p>
+              ) : null}
+            </div>
             <div className="flex flex-wrap gap-2">
+              <Button
+                disabled={!canMove || atTop}
+                title="Move the selected rows one place up"
+                onClick={() => onMoveRows(selectedVisibleIds, visibleIds, 'up')}
+              >
+                ↑ Move up
+              </Button>
+              <Button
+                disabled={!canMove || atBottom}
+                title="Move the selected rows one place down"
+                onClick={() => onMoveRows(selectedVisibleIds, visibleIds, 'down')}
+              >
+                ↓ Move down
+              </Button>
               <Button onClick={() => setSelectedRowIds([])}>Clear selection</Button>
               <Button kind="danger" onClick={() => setPendingDeleteIds(selectedVisibleIds)}>
                 Delete selected rows
@@ -278,6 +326,14 @@ export function EditorScreen({
                 label="Show a row count"
                 hint="Adds a line with the number of rows"
               />
+              {hasDateColumn ? (
+                <Toggle
+                  checked={settings.exportByDate}
+                  onChange={(value) => onSetSettings({ exportByDate: value })}
+                  label="Export in date order"
+                  hint="PDF and print start with the oldest date"
+                />
+              ) : null}
             </div>
 
             <label className="flex items-center gap-2 text-sm text-ink-700">
@@ -380,8 +436,8 @@ export function EditorScreen({
           title={document.title}
           subtitle={document.subtitle}
           columns={columns}
-          rows={visibleRows}
-          groups={groups}
+          rows={exportRows}
+          groups={exportGroups}
           totals={totals}
           settings={settings}
         />

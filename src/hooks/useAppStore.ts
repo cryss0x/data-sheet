@@ -46,6 +46,7 @@ import {
 } from '../utils/download'
 import { newId } from '../utils/id'
 import { isSameWord } from '../utils/normalize'
+import { moveRows as moveRowsInList } from '../utils/totals'
 
 /** How often an older copy is kept. */
 const VERSION_INTERVAL_MS = 5 * 60 * 1000
@@ -94,6 +95,7 @@ export interface AppStore {
   deleteRows: (id: string, rowIds: string[]) => DeletedRow[]
   undoDeleteRows: (id: string, rows: DeletedRow[]) => void
   duplicateRow: (id: string, rowId: string) => void
+  moveRows: (id: string, rowIds: string[], visibleIds: string[], direction: 'up' | 'down') => void
   setColumns: (id: string, columns: Column[]) => void
   setSettings: (id: string, settings: Partial<SheetDocument['settings']>) => void
   deleteDocument: (id: string) => Promise<void>
@@ -326,6 +328,17 @@ export function useAppStore(): AppStore {
         const rows = [...document.rows]
         rows.splice(index + 1, 0, copy)
         return { ...document, rows }
+      })
+    },
+    [changeDocument],
+  )
+
+  /** Moves the chosen rows one place up or down in the saved order. */
+  const moveRows = useCallback(
+    (id: string, rowIds: string[], visibleIds: string[], direction: 'up' | 'down') => {
+      changeDocument(id, (document) => {
+        const rows = moveRowsInList(document.rows, rowIds, visibleIds, direction)
+        return rows === document.rows ? document : { ...document, rows }
       })
     },
     [changeDocument],
@@ -789,6 +802,7 @@ export function useAppStore(): AppStore {
     deleteRows,
     undoDeleteRows,
     duplicateRow,
+    moveRows,
     setColumns,
     setSettings,
     deleteDocument,

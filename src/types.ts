@@ -72,6 +72,8 @@ export interface SheetSettings {
   showRowCount: boolean
   /** How the table is shown (the saved order is never changed). */
   sortMode: 'none' | 'date-asc' | 'date-desc'
+  /** Put the rows in date order in the PDF and on paper, whatever the order on screen. */
+  exportByDate: boolean
 }
 
 export interface SheetDocument {
