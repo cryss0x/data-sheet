@@ -61,6 +61,20 @@ become one document, in date order if you like. The app tells you when a file
 does not fit with the others, and when the same rows are in more than one file,
 so nothing is counted twice without you knowing.
 
+**To make a sheet from chat screenshots.** Click **Read screenshots** and pick all
+the pictures of the chat at once. The app reads the messages and makes a
+**Total expenses** sheet of them: the truck, the driver, what it was for, the
+amount, the litres, and the day from the message after it (`Tarehe 7`). It
+follows `Pay him 60,000/=` and `andika 90,000/= na co 110,000/=`, and takes the
+amount from a picture of a calculator or a message of the bank beside it.
+
+Before the document is made you see every row and can correct it. A yellow row
+needs a closer look: it says why, and shows that piece of the screenshot. Always
+compare the amounts with your messages. Photographs of paper receipts cannot be
+read, so type those amounts in. For the best result, do not cut a message in
+half at the edge of a screenshot. The pictures are read on your own computer and
+are never sent anywhere.
+
 **To keep it safe.** Put the folder you chose in Google Drive, OneDrive or
 Dropbox and your documents follow you to the other computer. Click **Back up
 everything** on the home page for a single file you can keep as a spare.

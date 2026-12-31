@@ -16,5 +16,14 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: false,
+    rollupOptions: {
+      output: {
+        // The reader of screenshots asks for its letter shapes by this exact name.
+        assetFileNames: (asset) =>
+          asset.names.some((name) => name.endsWith('.traineddata.gz'))
+            ? 'assets/letters/[name][extname]'
+            : 'assets/[name]-[hash][extname]',
+      },
+    },
   },
 })

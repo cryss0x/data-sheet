@@ -17,6 +17,7 @@ import { APP_NAME } from './constants'
 import { EditorScreen } from './components/EditorScreen'
 import { HomeScreen } from './components/HomeScreen'
 import { ImportDocumentDialog } from './components/ImportDocumentDialog'
+import { ImportScreenshotsDialog } from './components/ImportScreenshotsDialog'
 import { ListsScreen } from './components/ListsScreen'
 import { NewDocumentDialog } from './components/NewDocumentDialog'
 import { NextMonthDialog } from './components/NextMonthDialog'
@@ -36,11 +37,14 @@ export default function App() {
   const [creating, setCreating] = useState(false)
   const [nextMonthFrom, setNextMonthFrom] = useState<SheetDocument | null>(null)
   const [importFiles, setImportFiles] = useState<File[] | null>(null)
+  const [screenshots, setScreenshots] = useState<File[] | null>(null)
   const [rememberedFolder, setRememberedFolder] = useState(false)
   const [folderState, setFolderState] = useState(0) // used to re-read the remembered folder
 
   // The document that is open, if any.
   const openDocument = store.documents.find((document) => document.id === openId) ?? null
+
+  const knownTrucks = (store.lists.lists.find((list) => list.name === 'Trucks')?.items ?? []).map((item) => item.value)
 
   // The store needs to know which document is on screen, so a change made
   // outside the app can be spotted and asked about.
@@ -123,6 +127,23 @@ export default function App() {
     return made
   }
 
+  // ----------------------------------------------------- reading screenshots
+
+  const chooseScreenshots = () => chooseFilesToOpen('image/png,image/jpeg,image/webp')
+
+  const startScreenshots = async () => {
+    const files = await chooseScreenshots()
+    if (files.length > 0) setScreenshots(files)
+  }
+
+  /** Saves the document made from screenshots, and remembers trucks not seen before. */
+  const createFromScreenshots = async (document: SheetDocument, trucks: string[]) => {
+    for (const truck of trucks) store.addListValue('Trucks', truck)
+    const made = await openNewDocument(document)
+    setScreenshots(null)
+    return made
+  }
+
   // ------------------------------------------------------------------ the app
 
   if (store.loading) {
@@ -187,6 +208,7 @@ export default function App() {
             onCreate={() => setCreating(true)}
             onNextMonth={setNextMonthFrom}
             onImport={() => void startImport()}
+            onImportScreenshots={() => void startScreenshots()}
             onDelete={(id) => void store.deleteDocument(id)}
             onManageLists={() => setScreen('lists')}
             onBackup={store.backupEverything}
@@ -270,11 +292,22 @@ export default function App() {
         />
       ) : null}
 
+      {screenshots ? (
+        <ImportScreenshotsDialog
+          files={screenshots}
+          documents={store.documents}
+          knownTrucks={knownTrucks}
+          onChooseMore={chooseScreenshots}
+          onCreate={createFromScreenshots}
+          onClose={() => setScreenshots(null)}
+        />
+      ) : null}
+
       {importFiles ? (
         <ImportDocumentDialog
           files={importFiles}
           onChooseMore={chooseImportFiles}
-          knownTrucks={(store.lists.lists.find((list) => list.name === 'Trucks')?.items ?? []).map((item) => item.value)}
+          knownTrucks={knownTrucks}
           onImport={importDocument}
           onClose={() => setImportFiles(null)}
         />

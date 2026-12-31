@@ -1007,5 +1007,93 @@ check('totals written under an Excel table are not rows', withTotals.table.rows.
 check('the person is told which lines were left out', withTotals.notes.length, 1)
 check('an empty money column is still money', withTotals.table.columns[3].type, 'amount')
 
+/* --------------------------------------- 18. chat screenshots become expenses */
+
+section('18. Turning screenshots of chat messages into expenses')
+
+const { groupIntoMessages, joinPictures } = await import('../src/screenshot/chatMessages.ts')
+const { readExpenses, parseAmount, findChatDate, driversFromDocuments } = await import('../src/screenshot/readExpenses.ts')
+
+/** Puts messages on a pretend picture: 20 pixels between lines, 36 between messages. */
+const onPicture = (messages) => {
+  const lines = []
+  let top = 10
+  for (const message of messages) {
+    for (const text of message) {
+      lines.push({ text, top, bottom: top + 14 })
+      top += 20
+    }
+    top += 16
+  }
+  return { lines, height: top + 20 }
+}
+const chat = (...messages) => {
+  const { lines, height } = onPicture(messages)
+  return groupIntoMessages(lines, height, 0)
+}
+const read = (messages, extra = {}) => readExpenses(messages, { takenAt: new Date(2026, 11, 31), ...extra })
+const short = (entry) => [entry.date, entry.description, entry.truck, entry.column, entry.amount, entry.litres].join('|')
+const readRows = (...messages) => read(chat(...messages)).entries.map(short)
+
+check('lines close together are one message', chat(['Truck no T 111 AAA', 'Driver name Juma'], ['Tarehe 7 13:02']).map((m) => m.lines.length), [2, 1])
+check('an amount is read', [parseAmount('190,000').value, parseAmount('5.000').value, parseAmount('68918').value], [190000, 5000, 68918])
+check('a lost zero is put back, and said', parseAmount('120,00'), { value: 120000, odd: '120,00' })
+check('days are read in English and Swahili', ['Tarehe 7 13:02', '31 leo', 'Dec 2 mileage', 'Tarehe 3 dec', 'Tarehe 15/12/2026'].map((t) => findChatDate(t).day), [7, 31, 2, 3, 15])
+check('a phone number is not a date', findChatDate('Phone no.0745 000 429'), null)
+
+const trip = ['Truck T 111 AAA', 'Driver name Juma', 'Phone no.0700 000 001', 'He need mileage for 6 days and fees for weight brigde 10,000/=', 'total tsh 190,000/=']
+const extraTrip = ['Truck no 222 BBB', 'Driver name Asha', 'He need extra mileage of 3 days tsh 90,000/=']
+check('the day comes in the message after it, for all the requests above', readRows(trip, extraTrip, ['Tarehe 3 dec']), [
+  '2026-12-03|Mileage and Weight Bridge (Juma)|T111AAA|Mileage|190000|',
+  '2026-12-03|Extra Mileage (Asha)|T222BBB|Mileage|90000|',
+])
+check('what is really paid counts, not what was asked', readRows([...extraTrip, 'Pay him 60,000/='], ['Dec 5'])[0].split('|')[4], '60000')
+check(
+  'a correction in a later message is followed',
+  readRows(['Truck no T 111 AAA', 'Fuel tank maintanance', 'Total tsh 110,000/='], ['Dec 23 andika 90,000/= na co 110,000/=']),
+  ['2026-12-23|Fuel Tank Maintenance|T111AAA|Maintainance|90000|'],
+)
+check('the calculator gives the amount of the fuel', readRows(['Truck no T 111 AAA', 'He need fuel 100L at Aman'], ['Tarehe 7 mafuta ayo'], ['409,700']), [
+  '2026-12-07|Fuel|T111AAA|Fuel|409700|100',
+])
+check('two trucks share one calculator', readRows(['160,880'], ['Truck no T 111 AAA and T222BBB each truck need extra fuel of 20L'], ['Tarehe 28']), [
+  '2026-12-28|Extra Fuel|T111AAA|Fuel|80440|20',
+  '2026-12-28|Extra Fuel|T222BBB|Fuel|80440|20',
+])
+check('the bank gives the amount, and the day is not taken for litres', readRows(
+  ['Muamala umefanikiwa TZS68918 VODACOM', 'Risiti:003-1a 2026-12-19 09:36:47'],
+  ['Hii tarehe 19 L 17 extra fuel truck no t 111 AAA'],
+), ['2026-12-19|Extra Fuel|T111AAA|Fuel|68918|17'])
+check('a reply that shows the request again is not a new request', readRows(
+  ['Truck no T 111 AAA we need labor', 'charge for wire maintanance tsh', '40,000/= 1320'],
+  ['Papa', 'Truck no T 111 AAA we need labor charge for wire maintanance tsh 40,000/='],
+  ['Tarehe 27'],
+), ['2026-12-27|Labour Charge for Wire Maintenance|T111AAA|Maintainance|40000|'])
+
+const salaries = read(chat(extraTrip, ['Tarehe 30'], ['Drivers salary 400,000/=', '1.Asha Ali', '2.Musa Said'], ['Tarehe 15/12/2026', 'Supervisor/Manager salary 500,000/=']), {
+  knownDrivers: driversFromDocuments([{ rows: [row({ a: 'Extra Mileage (Musa)', b: 'T333CCC' })] }]),
+}).entries
+check('every driver gets a salary row, with the usual truck', salaries.map(short), [
+  '2026-12-15|Supervisor/Manager Salary|Nil|Salary|500000|',
+  '2026-12-30|Extra Mileage (Asha)|T222BBB|Mileage|90000|',
+  '2026-12-30|Driver Salary (Asha)|T222BBB|Salary|400000|',
+  '2026-12-30|Driver Salary (Musa)|T333CCC|Salary|400000|',
+])
+check('and what was filled in by the app is pointed out', salaries[3].checks.length, 2)
+
+const noAmount = read(chat(['Truck no T 111 AAA', 'Police offence'], ['Tarehe 19'])).entries[0]
+check('an amount that is not there stays empty, and is pointed out', [noAmount.amount, noAmount.checks.length], ['', 1])
+const cutPicture = onPicture([extraTrip, ['Tarehe 28']])
+cutPicture.lines[3].bottom = cutPicture.lines[3].top + 8
+const cutDate = readExpenses(groupIntoMessages(cutPicture.lines, cutPicture.lines[3].bottom + 2, 0), { takenAt: new Date(2026, 11, 31) }).entries[0]
+check('a day that is cut through is not guessed', [cutDate.date, cutDate.checks.length], ['', 1])
+check('a message without a known purpose is pointed out', read(chat(['Truck no T 111 AAA', 'something 5,000/='], ['Tarehe 2'])).entries[0].checks.length, 1)
+check('an amount that is not a request is listed, not lost', read(chat(['Asante 5,000/='])).unused.length, 1)
+check('early in January, "Tarehe 28" is about December', readExpenses(chat(extraTrip, ['Tarehe 28']), { takenAt: new Date(2027, 0, 3) }).entries[0].date, '2026-12-28')
+check('two screenshots that overlap give every message once', read(
+  joinPictures([chat(trip, ['Tarehe 3 12:59'], extraTrip), chat(['Tarehe 3 12:59'], extraTrip, ['Tarehe 7'])]),
+).entries.map((entry) => entry.date), ['2026-12-03', '2026-12-07'])
+check('the same request on another day is a new row', readRows(extraTrip, ['Tarehe 11'], extraTrip, ['Tarehe 16']).length, 2)
+
 console.log(`\n${passed} checks passed, ${failed} failed.`)
 if (failed > 0) process.exit(1)

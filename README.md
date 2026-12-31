@@ -42,6 +42,9 @@ database. **Your data stays on this computer.**
   sale and is checked against the ledger's own closing balance.
 - **Several files, one document.** Pick several files with the same headings and
   they become one table, with a warning when the same rows are in two files.
+- **Chat screenshots become a sheet.** Pick screenshots of the messages about your
+  trucks, check the rows that were found, and the expenses sheet is made. The
+  pictures are read on this computer and never sent anywhere.
 - **Move rows, or export by date.** Move selected rows up or down, or have the
   PDF and the printed page put in date order for you.
 - **Keeps working offline.** Once it is installed, it opens and works with no
@@ -144,7 +147,7 @@ Full details, and what to do instead, are in [HOW-TO-USE.md](HOW-TO-USE.md).
 ## For anyone reading the code
 
 React 19, TypeScript in strict mode, Vite, Tailwind CSS 4, jsPDF for the
-report. No router, because there are no pages to navigate between - one home
+report, Tesseract for reading screenshots. No router, because there are no pages to navigate between - one home
 screen, one editor, one list screen. The interesting parts are:
 
 - `src/hooks/useAppStore.ts` - all state, autosave, syncing and conflict checks
@@ -155,6 +158,8 @@ screen, one editor, one list screen. The interesting parts are:
 - `src/pdf/exportPdf.ts` - the PDF report
 - `src/pdf/importPdf.ts`, `src/pdf/importTable.ts` - reading a PDF back into a table
 - `src/utils/combineTables.ts` - putting several imported files into one table
+- `src/screenshot/readScreenshots.ts` - finding the words on pictures (Tesseract, served from the app itself)
+- `src/screenshot/chatMessages.ts`, `src/screenshot/readExpenses.ts` - turning chat messages into expenses
 - `src/excel/readXlsx.ts` - reading an .xlsx file (no extra library needed)
 - `src/excel/importSheet.ts` - turning a sheet, or a fuel ledger, into rows
 - `scripts/check.mjs` - the automatic checks

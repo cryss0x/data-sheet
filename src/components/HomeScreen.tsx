@@ -20,6 +20,7 @@ export function HomeScreen({
   onCreate,
   onNextMonth,
   onImport,
+  onImportScreenshots,
   onDelete,
   onManageLists,
   onBackup,
@@ -35,6 +36,7 @@ export function HomeScreen({
   onCreate: () => void
   onNextMonth: (document: SheetDocument) => void
   onImport: () => void
+  onImportScreenshots: () => void
   onDelete: (id: string) => void
   onManageLists: () => void
   onBackup: () => void
@@ -97,6 +99,9 @@ export function HomeScreen({
           </Button>
           <Button big full title="Pick several files at once to put them into one document" onClick={onImport}>
             Import PDF or Excel
+          </Button>
+          <Button big full title="Pick screenshots of chat messages and turn them into an expenses sheet" onClick={onImportScreenshots}>
+            Read screenshots
           </Button>
         </div>
         <div className="sm:w-72">
