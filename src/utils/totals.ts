@@ -170,6 +170,10 @@ export interface GroupInfo {
 export function calculateGroups(columns: Column[], rows: Row[]): GroupInfo[] {
   // A cell is never stretched over a total that stands between the rows.
   const subtotals = calculateSubtotals(columns, rows)
+  // In a numbered list, a cell is not stretched into the next number either:
+  // two drivers with the same words are still two drivers.
+  const number = columns.find((column) => /^(sn|s\/n|no\.?|#)$/i.test(column.name.trim()))
+  const numberAt = (index: number) => (number ? cellToText(rows[index].values[number.id]).trim() : '')
   return rows.map((row, rowIndex) => {
     const info: GroupInfo = {}
     for (const column of columns) {
@@ -185,6 +189,7 @@ export function calculateGroups(columns: Column[], rows: Row[]): GroupInfo[] {
       let span = 1
       // Look ahead while the rows below hold exactly the same words.
       while (rowIndex + span < rows.length && !subtotals.has(rowIndex + span - 1)) {
+        if (numberAt(rowIndex + span) !== '' && numberAt(rowIndex + span) !== numberAt(rowIndex + span - 1)) break
         const next = rows[rowIndex + span].values[column.id]
         if (!isSameWord(mine, cellToText(next))) break
         span += 1

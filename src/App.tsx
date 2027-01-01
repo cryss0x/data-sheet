@@ -23,6 +23,7 @@ import { NewDocumentDialog } from './components/NewDocumentDialog'
 import { NextMonthDialog } from './components/NextMonthDialog'
 import { OrganizeDialog } from './components/OrganizeDialog'
 import type { ReportFormat } from './components/OrganizeDialog'
+import { TripMessageDialog } from './components/TripMessageDialog'
 import { SetupBanner } from './components/SetupBanner'
 import { AlertBox, Button, NoteBox } from './components/ui'
 import { useAppStore } from './hooks/useAppStore'
@@ -41,6 +42,7 @@ export default function App() {
   const [importFiles, setImportFiles] = useState<File[] | null>(null)
   const [screenshots, setScreenshots] = useState<File[] | null>(null)
   const [organizing, setOrganizing] = useState<ReportFormat | null>(null)
+  const [readingTrips, setReadingTrips] = useState(false)
   const [rememberedFolder, setRememberedFolder] = useState(false)
   const [folderState, setFolderState] = useState(0) // used to re-read the remembered folder
 
@@ -213,6 +215,7 @@ export default function App() {
             onImport={() => void startImport()}
             onImportScreenshots={() => void startScreenshots()}
             onOrganize={setOrganizing}
+            onTripMessage={() => setReadingTrips(true)}
             onDelete={(id) => void store.deleteDocument(id)}
             onManageLists={() => setScreen('lists')}
             onBackup={store.backupEverything}
@@ -304,6 +307,21 @@ export default function App() {
           onChooseMore={chooseScreenshots}
           onCreate={createFromScreenshots}
           onClose={() => setScreenshots(null)}
+        />
+      ) : null}
+
+      {readingTrips ? (
+        <TripMessageDialog
+          documents={store.documents}
+          onChoosePictures={chooseScreenshots}
+          onChooseReports={chooseImportFiles}
+          onCreate={async (document, trucks, drivers) => {
+            for (const truck of trucks) store.addListValue('Trucks', truck)
+            for (const driver of drivers) store.addListValue('Drivers', driver)
+            await openNewDocument(document)
+            setReadingTrips(false)
+          }}
+          onClose={() => setReadingTrips(false)}
         />
       ) : null}
 

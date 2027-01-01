@@ -24,6 +24,7 @@ export function HomeScreen({
   onImport,
   onImportScreenshots,
   onOrganize,
+  onTripMessage,
   onDelete,
   onManageLists,
   onBackup,
@@ -41,6 +42,7 @@ export function HomeScreen({
   onImport: () => void
   onImportScreenshots: () => void
   onOrganize: (format: ReportFormat) => void
+  onTripMessage: () => void
   onDelete: (id: string) => void
   onManageLists: () => void
   onBackup: () => void
@@ -121,8 +123,13 @@ export function HomeScreen({
       {/* New documents made out of the ones that are already there. */}
       <Card className="mb-4 p-4">
         <p className="text-sm font-bold text-ink-900">Organize documents</p>
-        <p className="mt-1 text-sm text-ink-500">Make a new document out of your monthly transport reports.</p>
+        <p className="mt-1 text-sm text-ink-500">
+          Make the transport report of a month from a message, or a new document out of the reports you have.
+        </p>
         <div className="mt-3 flex flex-wrap gap-2">
+          <Button title="Paste the message with the number of trips of every truck" onClick={onTripMessage}>
+            Report from a message
+          </Button>
           {REPORT_FORMATS.map((format) => (
             <Button key={format.value} title={format.help} onClick={() => onOrganize(format.value)}>
               {format.label}

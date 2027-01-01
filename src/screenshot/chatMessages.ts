@@ -41,7 +41,11 @@ function median(values: number[]): number {
 /** Splits the lines of one picture into messages, from top to bottom. */
 export function groupIntoMessages(found: ScreenLine[], pictureHeight: number, picture: number): ChatMessage[] {
   // A line without a real word or number is dust, or the keys of a calculator.
-  const lines = found.filter((line) => /[a-z0-9]{2,}/i.test(line.text)).sort((a, b) => a.top - b.top)
+  // A clock time on a line of its own stands between two messages and would
+  // make them look like one.
+  const lines = found
+    .filter((line) => /[a-z0-9]{2,}/i.test(line.text) && !/^\W*\d{1,2}:\d{2}\W*$/.test(line.text))
+    .sort((a, b) => a.top - b.top)
   if (lines.length === 0) return []
 
   const height = median(lines.map((line) => line.bottom - line.top))

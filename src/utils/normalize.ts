@@ -29,7 +29,7 @@ export function tidy(value: string): string {
  * This is the simple, well known "Levenshtein distance" and is only used to
  * decide whether to show a gentle "Did you mean ...?" hint.
  */
-function editDistance(a: string, b: string): number {
+export function editDistance(a: string, b: string): number {
   const rows = a.length + 1
   const cols = b.length + 1
   let previous = new Array<number>(cols)

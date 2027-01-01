@@ -810,7 +810,7 @@ const expensesTemplate = TEMPLATES.find((template) => template.key === 'expenses
 check('the transport report has the finished October headings', transportTemplate.columns.map((column) => column.name), [
   'SN', 'Driver Name', 'Truck Number', 'Description', 'Number of Trips',
 ])
-check('the trips column counts filled rows', transportTemplate.columns[4].countRows, true)
+check('the trips are added up, not the rows', [transportTemplate.columns[4].countRows, transportTemplate.settings.grandTotalLabel], [undefined, 'TOTAL TRIPS'])
 check('repeated drivers and trucks are shown once', transportTemplate.settings.groupRows, true)
 check('the expenses template has the finished October headings', expensesTemplate.columns.map((column) => column.name), [
   'Date / Month', 'Description', 'Truck Number', 'Mileage', 'Salary', 'Maintainance', 'Road Offence',
@@ -1093,6 +1093,27 @@ check('early in January, "Tarehe 28" is about December', readExpenses(chat(extra
 check('two screenshots that overlap give every message once', read(
   joinPictures([chat(trip, ['Tarehe 3 12:59'], extraTrip), chat(['Tarehe 3 12:59'], extraTrip, ['Tarehe 7'])]),
 ).entries.map((entry) => entry.date), ['2026-12-03', '2026-12-07'])
+
+const receipt = (...amounts) => [['Forwarded'], ['ALBINA', 'Sender M - 55251'], ['Recipient GROUP LIMITED'], [`Amount TZS ${amounts[0]}`], ['Charges FREE'], [`Total Amount TZS ${amounts[1]}`], ['Selcom Receipt 1VERP']]
+const fuel = ['Truck no T 111 AAA', 'Driver name Juma', 'He need fuel at Boma 60L']
+check('a payment receipt gives the amount', readRows(fuel, ['Nov 17'], ...receipt('254,100', '254,100')), ['2026-11-17|Fuel (Juma)|T111AAA|Fuel|254100|60'])
+const misread = read(chat(fuel, ['Nov 17'], ...receipt('254,500', '254,000'))).entries
+check('a receipt that was read in two ways is not used', [misread.length, misread[0].amount, misread[0].checks.length], [1, '', 2])
+check('what is paid can be in the middle of a line', readRows(['Truck no 222 BBB', 'Driver name Asha', 'He need extra mileage of 4 days 120,000/= pay him three days 90,000/='], ['Tarehe 9 hii'])[0].split('|')[4], '90000')
+check('who pays the police is not what is paid to the driver', readRows(['Truck no 222 BBB', 'He need to pay police 30,000/= and parking 10,000/=', 'Total 40,000/='], ['Tarehe 9'])[0].split('|')[4], '40000')
+check('two salaries with their own dates in one message', readRows(['Truck no T 111 AAA', 'Driver name Juma', 'He need extra mileage of 1 day 30,000/='], ['Nov 2'],
+  ['Kuna tarehe 16/11/', 'Manager/ supervisor salary 500,000/=', '30//11', 'Drivers salary', '1. Juma Ali 400,000/=', '2. Asha Ali 350,000/=']), [
+  '2026-11-02|Extra Mileage (Juma)|T111AAA|Mileage|30000|',
+  '2026-11-16|Supervisor/Manager Salary|Nil|Salary|500000|',
+  '2026-11-30|Driver Salary (Juma)|T111AAA|Salary|400000|',
+  '2026-11-30|Driver Salary (Asha)||Salary|350000|',
+])
+check('a later message can correct the truck', readRows(['Truck no T 111 AAA', 'Fuel tank maintanance tsh 80,000/='], ['Nov 29 truck no ni 222 BBB']), ['2026-11-29|Fuel Tank Maintenance|T222BBB|Maintainance|80000|'])
+check('a mistyped truck becomes the known one, but another number never does', [
+  ...readRows(['Truck no T706EQQ', 'extra mileage 90,000/='], ['Nov 2'], ['Truck no T706EQQ', 'extra mileage 60,000/='], ['Nov 3'], ['Truck no T706EEQ', 'extra mileage 30,000/='], ['Truck no T707EQQ', 'extra mileage 20,000/='], ['Nov 4']),
+].map((line) => line.split('|')[2]), ['T706EQQ', 'T706EQQ', 'T706EQQ', 'T707EQQ'])
+const clock = groupIntoMessages([['Nov 29', 10], ['16:03', 24], ['Extra fuel 20L', 46]].map(([text, top]) => ({ text, top, bottom: top + 12 })), 400, 0)
+check('a clock time does not glue two messages together', clock.map((message) => message.lines), [['Nov 29'], ['Extra fuel 20L']])
 check('the same request on another day is a new row', readRows(extraTrip, ['Tarehe 11'], extraTrip, ['Tarehe 16']).length, 2)
 
 section('19. New documents out of the transport reports')
@@ -1209,6 +1230,63 @@ section('19. New documents out of the transport reports')
   const oneTruck = [col('Month', 'text', { subtotal: true }), col('Truck', 'text'), col('Trips', 'quantity')]
   const sameTruck = ['May', 'May', 'June'].map((month) => row({ month, truck: 'T111 AAA', trips: '1' }))
   check('a stretched cell stops at a total', group(oneTruck, sameTruck).map((info) => info.truck), [2, 1, 1])
+}
+
+section('20. A transport report out of a message')
+{
+  const m = await import('../src/utils/tripMessages.ts')
+  const { readTrips, tableOfDocument } = await import('../src/utils/tripReports.ts')
+  const writtenAt = new Date(2027, 0, 1)
+  const trip = (driver, truck, description, trips) => ({ driver, truck, description, cargo: '', trips })
+  const fleet = m.learnFleet([
+    { month: '2026-10', title: 'TRANSPORT REPORT FOR OCTOBER – ABC LTD.', trips: [trip('OLD DRIVER', 'T111 AAA', 'Trip to Arusha', 9), trip('SALMA', 'T444 DDD', 'Trip to Arusha', 1)] },
+    { month: '2026-11', title: 'TRANSPORT REPORT FOR NOVEMBER – ABC LTD.', trips: [
+      trip('ASHA ALI', 'T111 AAA', 'Transport of Maize From Njombe', 3), trip('MUSA SAID', 'T222 BBB', 'Trip to Dodoma', 1), trip('JUMA AND OMARI', 'T333 CCC', 'Transport of Maize From Njombe', 2),
+    ] },
+  ])
+  check('the newest report says who drives a truck', fleet.trucks.map((t) => `${t.truck} ${t.driver}`), ['T111 AAA ASHA ALI', 'T222 BBB MUSA SAID', 'T333 CCC JUMA AND OMARI', 'T444 DDD SALMA'])
+  check('and what most trips were', [fleet.usual, fleet.company], ['Transport of Maize From Njombe', ' – ABC LTD.'])
+
+  const read = (text, known = fleet) => m.readTripMessages([text.split('\n')], { writtenAt, fleet: known })
+  const lines = (reading) => reading.rows.map((r) => `${r.truck}|${r.description}|${r.trips}`)
+  const message = (total) => `Number of trip for december\n1. Truck no T 111 AAA\nthree trips\n2.Truck no T 222 BBB\na) One trip to dodoma\nb)Two trip to Nairob\nc) Six trips to dsm\nTotal 9 trips\n3 .Truck no T 333 CCC\nTwo trips\nTotal trips ${total}`
+  const good = read(message(14))
+  check('a list with one line for each destination', lines(good), ['T111 AAA||3', 'T222 BBB|Trip to Dodoma|1', 'T222 BBB|Trip to Nairobi|2', 'T222 BBB|Trip to Dar es Salaam|6', 'T333 CCC||2'])
+  check('the month, in the right year', good.month, '2026-12')
+  check('the drivers are filled in, and a shared truck is asked about', good.rows.map((r) => [r.driver, r.checks.length]), [['ASHA ALI', 0], ['MUSA SAID', 0], ['MUSA SAID', 1], ['MUSA SAID', 0], ['JUMA AND OMARI', 1]])
+  check('totals that are right say nothing', m.compareTotals(good.rows, good.written), [])
+  check('a wrong total is noticed', m.compareTotals(good.rows, read(message(12)).written), ['The message says 12 trips in total, but the trucks together made 14.'])
+  const wrongTruck = read('1. T111AAA\n2 trips to Moshi\n1 trip to Tanga\nTotal 4 trips\n2. T222BBB\n5 trips\nTotal trips 8')
+  check('a wrong total of one truck is noticed too', m.compareTotals(wrongTruck.rows, wrongTruck.written), ['T111 AAA: the message says 4 in total, but its trips add up to 3.'])
+  const single = read('T111AAA 3 trips\nT222BBB 2 trips\nTotal 5')
+  check('a last total is for all when that is what it is', [single.written.all, m.compareTotals(single.rows, single.written)], [5, []])
+  check('a skipped number and a forgotten truck', [read('1. T111AAA\n2 trips\n3. T222BBB\n1 trip').problems.length, m.missingTrucks(single.rows, fleet)], [1, ['T333 CCC']])
+  check('a truck that is there twice', m.repeatedTrucks(read('T111AAA 3 trips\nT222BBB 2 trips\nT111AAA 1 trip').rows).length, 1)
+  check('a number that cannot be read stays empty', read('T111AAA\nthee trips to Moshi\nT222BBB\n2 trips').rows[0].trips, '')
+  check('a truck without trips is not dropped', read('1. T111AAA\n2. T222BBB\n2 trips').rows.map((r) => r.trips), ['', '2'])
+  check('an unknown truck is pointed out', read('T112AAA 3 trips').rows[0].checks, ['T112 AAA is not in your earlier reports. Is it T111 AAA?'])
+  check('many ways to write the same', lines(read('[31/12, 10:22] Ali: Gari T 111 AAA - 3 trips of maize from njombe\nsafari 2 to Mwanza\nT222 BBB: 1 trip to dodoma, 2 trips to Arusha and 4 trips of spirit to dar\nT333 CCC\nsafari tatu kwenda Mwanga\nT444DDD\n2')), [
+    'T111 AAA|Transport of Maize From Njombe|3', 'T111 AAA|Trip to Mwanza|2', 'T222 BBB|Trip to Dodoma|1', 'T222 BBB|Trip to Arusha|2', 'T222 BBB|Transport of Spirit To Dar es Salaam|4', 'T333 CCC|Trip to Mwanga|3', 'T444 DDD||2',
+  ])
+  check('the cargo can be written in later', ['Trip to Dodoma', 'Trip from Mwanga', ''].map((text) => m.withCargo(text, 'Spirit')), ['Transport of Spirit To Dodoma', 'Transport of Spirit From Mwanga', 'Transport of Spirit'])
+
+  const ask = (truck, what = 'He need mileage for trip to Njombe for Maize 6 days and fees') => [`Truck no ${truck}`, 'Driver name Juma', what]
+  const asked = m.readTripMessages([ask('T 111 AAA'), ask('T 222 BBB'), ask('T 111 AAA'), ['Nov 2'], ask('T 111 AAA', 'He need extra mileage of 3 days for trip'), ['Nov 9'], ask('T 111 AAA'), ['Nov 21']], { writtenAt, fleet })
+  check('without a list, the requests for mileage are counted', [asked.from, asked.month, ...lines(asked)], ['requests', '2026-11', 'T111 AAA|Transport of Maize From Njombe|2', 'T222 BBB|Transport of Maize From Njombe|1'])
+  check('and it says that this can miss trips', asked.problems.length, 1)
+
+  const made = m.makeTransportReport(m.reportTitle('2026-12', fleet.company), good.rows.map((r) => ({ ...r, description: r.description || fleet.usual })))
+  check('the finished report', [made.title, ...made.rows.map((r) => made.columns.map((c) => r.values[c.id]).join('|'))], [
+    'TRANSPORT REPORT FOR DECEMBER 2026 – ABC LTD.',
+    '1|ASHA ALI|T111 AAA|Transport of Maize From Njombe|3',
+    '2|MUSA SAID|T222 BBB|Trip to Dodoma|1',
+    '2|MUSA SAID|T222 BBB|Trip to Nairobi|2',
+    '2|MUSA SAID|T222 BBB|Trip to Dar es Salaam|6',
+    '3|JUMA AND OMARI|T333 CCC|Transport of Maize From Njombe|2',
+  ])
+  check('it can be used for the other reports', readTrips(tableOfDocument(made)).trips.reduce((sum, t) => sum + t.trips, 0), 14)
+  const sameWords = [['1', 'Maize'], ['2', 'Maize'], ['2', 'Maize']].map(([sn, description]) => row({ sn, description }))
+  check('a cell is not stretched into the next number', calculateGroups([col('SN', 'text'), col('Description', 'text')], sameWords).map((info) => info.description), [1, 2, 1])
 }
 
 console.log(`\n${passed} checks passed, ${failed} failed.`)

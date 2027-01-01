@@ -260,7 +260,7 @@ const isDriver = (trip: Trip, name: string) =>
   namesIn(trip.driver).some((item) => isSameWord(item, name) || (item.length > 8 && findSimilarWord(item, [name]) !== null))
 
 /** " – KALPTEJ INVESTMENT LTD.", when every report is of the same company. */
-function companyOf(months: MonthOfTrips[]): string {
+export function companyOf(months: MonthOfTrips[]): string {
   const names = months.map(({ title }) => /\s[–—-]\s*(.+)$/.exec(title)?.[1].replace(/\s+-\s+Sheet\s*\d+.*$/i, '').trim() ?? '')
   return names[0] && names.every((name) => isSameWord(name, names[0])) ? ` – ${names[0]}` : ''
 }

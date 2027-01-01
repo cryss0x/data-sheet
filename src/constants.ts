@@ -88,9 +88,9 @@ export const TEMPLATES: Template[] = [
       { name: 'Driver Name', type: 'pick', listName: 'Drivers' },
       { name: 'Truck Number', type: 'pick', listName: 'Trucks' },
       { name: 'Description', type: 'text' },
-      { name: 'Number of Trips', type: 'quantity', countRows: true },
+      { name: 'Number of Trips', type: 'quantity' },
     ],
-    settings: { groupRows: true },
+    settings: { groupRows: true, grandTotalLabel: 'TOTAL TRIPS' },
   },
   {
     key: 'drivers',

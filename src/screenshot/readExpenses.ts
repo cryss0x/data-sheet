@@ -21,7 +21,7 @@
 
 import type { SheetDocument } from '../types'
 import { cellToText, dateSortNumber } from '../utils/format'
-import { findSimilarWord, isSameWord } from '../utils/normalize'
+import { findSimilarWord, isSameWord, matchKey } from '../utils/normalize'
 import { dateKeys, orderByKeys } from '../utils/totals'
 import { messageKey } from './chatMessages'
 import type { ChatMessage } from './chatMessages'
@@ -79,6 +79,8 @@ const MONTH_WORD =
 const DATE_WITH_YEAR = /\b(\d{1,2})[/.-](\d{1,2})[/.-](20\d{2}|\d{2})\b/
 const DAY_THEN_MONTH = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s*${MONTH_WORD}\\b\\.?,?\\s*(20\\d{2})?`, 'i')
 const MONTH_THEN_DAY = new RegExp(`\\b${MONTH_WORD}\\.?\\s*(\\d{1,2})(?![\\d,.:/])(?:st|nd|rd|th)?\\b(?:,?\\s*(20\\d{2}))?`, 'i')
+/** "16/11" and "30//11", only at the start: elsewhere it can be anything. */
+const DAY_SLASH_MONTH = /^\W*(?:kuna\s+)?(?:tar[ea]h[ea]\s*)?(\d{1,2})\s*\/+\s*(\d{1,2})(?![\d,.=])/i
 /** "Tarehe 7", and "31 leo" (the 31st, today). */
 const SWAHILI_DAY = /\btar[ea]h[ea]\.?\s*(\d{1,2})\b|\b(\d{1,2})\s*leo\b|\bleo\s*(\d{1,2})\b/i
 
@@ -94,6 +96,8 @@ export function findChatDate(text: string): ChatDate | null {
   if (dayFirst) return valid({ day: Number(dayFirst[1]), month: monthOf(dayFirst[2]), year: yearOf(dayFirst[3]) })
   const monthFirst = MONTH_THEN_DAY.exec(text)
   if (monthFirst) return valid({ day: Number(monthFirst[2]), month: monthOf(monthFirst[1]), year: yearOf(monthFirst[3]) })
+  const slash = DAY_SLASH_MONTH.exec(text)
+  if (slash) return valid({ day: Number(slash[1]), month: Number(slash[2]) })
   const swahili = SWAHILI_DAY.exec(text)
   if (swahili) return valid({ day: Number(swahili[1] ?? swahili[2] ?? swahili[3]) })
   return null
@@ -129,6 +133,16 @@ function findMonth(texts: string[], takenAt: Date): string {
   year ??= takenAt.getFullYear() - (month > takenAt.getMonth() + 1 ? 1 : 0)
   return `${year}-${String(month).padStart(2, '0')}`
 }
+
+/** The month that is named in the texts, as "2026-12", or empty when none is. */
+export function namedMonth(texts: string[], takenAt: Date): string {
+  const word = new RegExp(`\\b${MONTH_WORD}\\b`, 'i')
+  return texts.some((text) => word.test(text) || DATE_WITH_YEAR.test(text)) ? findMonth(texts.map(addDay), takenAt) : ''
+}
+
+/** "for December" has no day; with one, it is read like every other date. */
+const addDay = (text: string) =>
+  findChatDate(text)?.month ? text : text.replace(new RegExp(`\\b${MONTH_WORD}\\b(?:\\W{0,3}(20\\d{2}))?`, 'i'), ' 1 $1 $2 ')
 
 /* ------------------------------------------------------------------- amounts */
 
@@ -167,7 +181,12 @@ function chooseAmount(lines: string[], checks: string[]): number | null {
   }
   const last = (test: RegExp) => lines.filter((line) => test.test(line)).flatMap(findAmounts).pop()
 
-  // What is really paid counts most, then the total, then the sum.
+  // What is really paid counts most, then the total, then the sum. It can be in
+  // the middle of a line: "3 days 90,000/= pay him 2 days 60,000/=".
+  const less = [...lines.join(' ').matchAll(/\bpay\s+(?:him|her|them|only)\b(.*?)(?=\bpay\s+(?:him|her|them|only)\b|$)/gi)]
+    .flatMap((match) => findAmounts(match[1])[0] ?? [])
+    .pop()
+  if (less) return take(less)
   const paid = last(/^\W*(?:pay|send|mlipe|mpe|mtumie)\b/i) ?? last(/\b(?:total|jumla)\b/i)
   if (paid) return take(paid)
   const sum = FUEL_SUM.exec(lines.join(' '))
@@ -278,6 +297,10 @@ function findKind(text: string): Kind | null {
   if (has(/labou?r|\bfundi\b|weld|breakdown|\bbelt\b|co?u?pp?ling|spare|\bty?i?res?\b|\bbuy\b|offload|\bpipe\b/i) || MAINTENANCE_WORD.test(text)) {
     return { column: has(/\bspares?\b/i) ? 'Spare Parts' : 'Maintainance', description: describeRepair(text), named: false }
   }
+  // Last, because security is often only the reason for mileage or labour.
+  if (has(/\bsecurity\b|\bulinzi\b|\bmlinzi\b/i)) {
+    return { column: 'Other Expenses', description: 'Payment for Security', named: false }
+  }
   return null
 }
 
@@ -315,16 +338,58 @@ interface Draft {
 interface Hint {
   index: number
   value: number
+  /** The readings of a receipt that do not agree. None of them is used then. */
+  unsure?: string
   from: string
   message: ChatMessage
 }
 
-const BANK_MESSAGE = /\bmuamala\b|umefanikiwa|\brisiti\b|simbanking|m-?pesa|tigo\s?pesa|airtel money/i
+/** The words in front of the lines of a payment receipt. */
+const RECEIPT_LINE = /^\W*(?:forwarded|date|sender|destination|recipient|amount|charges|total amount|selcom receipt|tips status)\b/i
+
+/**
+ * Makes the messages ready: the lines of one receipt are put together, and a
+ * message with two dates in it ("16/11 manager salary ... 30/11 drivers
+ * salary") becomes two messages.
+ */
+function prepareMessages(found: ChatMessage[]): ChatMessage[] {
+  const ready: ChatMessage[] = []
+  let receipt: ChatMessage | null = null
+  for (const message of found) {
+    const inside: boolean = receipt !== null && message.lines.some((line) => RECEIPT_LINE.test(line))
+    if (inside || RECEIPT_LINE.test(message.lines[0])) {
+      if (receipt && receipt.picture === message.picture) {
+        receipt.lines.push(...message.lines)
+        receipt.doubtful.push(...message.doubtful)
+        receipt.bottom = message.bottom
+      } else {
+        receipt = { ...message, lines: [...message.lines], doubtful: [...message.doubtful] }
+        ready.push(receipt)
+      }
+      continue
+    }
+    receipt = null
+    let lines: string[] = []
+    for (const line of message.lines) {
+      const isDate = /^\W*(?:tar[ea]h[ea]\s*)?\d{1,2}\s*\/+\s*\d{1,2}(?:\/+\d*)?\W*$/i.test(line)
+      if (isDate && lines.some((above) => findAmounts(above).length > 0)) {
+        ready.push({ ...message, lines })
+        lines = []
+      }
+      lines.push(line)
+    }
+    ready.push({ ...message, lines })
+  }
+  return ready
+}
+
+const BANK_MESSAGE = /\bmuamala\b|umefanikiwa|\brisiti\b|simbanking|m-?pesa|tigo\s?pesa|airtel money|\bselcom\b|\btotal amount\b/i
 
 export function readExpenses(
-  messages: ChatMessage[],
+  found: ChatMessage[],
   options: { takenAt: Date; knownTrucks?: string[]; knownDrivers?: { driver: string; truck: string }[] },
 ): ExpenseReading {
+  const messages = prepareMessages(found)
   const texts = messages.map((message) => message.lines.join(' '))
   const month = findMonth(texts, options.takenAt)
   const drafts: Draft[] = []
@@ -351,8 +416,12 @@ export function readExpenses(
 
     // The bank and a calculator only know the amount, not what it is for.
     if (BANK_MESSAGE.test(text)) {
-      const amount = findAmounts(text)[0]
-      if (amount) hints.push({ index, value: amount.value, from: 'the message of the bank', message })
+      // A receipt says the amount twice, which shows when a digit was misread.
+      const receipt = [...text.matchAll(/\bamount\s*(.*?)(?=\b(?:charges|total|selcom|tips)\b|$)/gi)].flatMap((match) => findAmounts(match[1]))
+      const differs = receipt.some((item) => item.odd || item.value !== receipt[0].value)
+      const unsure = differs ? receipt.map((item) => item.odd ?? item.value.toLocaleString('en-US')).join(' and ') : undefined
+      const amount = receipt[0] ?? findAmounts(text)[0]
+      if (amount) hints.push({ index, value: amount.value, unsure, from: 'the message of the bank', message })
       return
     }
     const calculated = message.lines.find((line) => /^\D{0,3}\d{1,3}(,\d{3})+\D{0,3}$/.test(line))
@@ -384,6 +453,17 @@ export function readExpenses(
 
     const trucks = findTrucks(text)
     const kind = findKind(text)
+
+    // "Nov 29 truck no ni 711 EQQ": the truck of the message above was wrong.
+    if (target && target.truck !== '' && !kind && trucks.length === 1 && findAmounts(text).length === 0) {
+      if (target.truck !== trucks[0]) {
+        target.checks.push(`The message says ${target.truck}, but a later message says the truck is ${trucks[0]}.`)
+        target.truck = trucks[0]
+      }
+      if (date) setWaitingDate(date)
+      return
+    }
+
     const checks: string[] = []
     const amount = chooseAmount(message.lines, checks)
     const litres = kind?.column === 'Fuel' ? findLitres(text) : null
@@ -402,6 +482,9 @@ export function readExpenses(
       return
     }
 
+    if (kind?.column === 'Mileage' && MAINTENANCE_WORD.test(text)) {
+      checks.push('This message asks for mileage and for maintenance. The amount is for both together.')
+    }
     const doubtful = message.doubtful.filter((word) => findAmounts(word).some((item) => item.value === amount))
     if (doubtful.length > 0) checks.push('The amount was hard to read.')
 
@@ -416,11 +499,22 @@ export function readExpenses(
     const made: Draft[] = []
     const people =
       base.kind.column === 'Salary'
-        ? message.lines.flatMap((line) => /^\W*\d{1,2}\s*[.)]\s*([A-Z][a-z]{2,})/.exec(line)?.[1] ?? [])
+        ? message.lines.flatMap((line) => {
+            const name = /^\W*\d{1,2}\s*[.)]\s*([A-Z][a-z]{2,})/.exec(line)?.[1]
+            return name ? [{ name, own: findAmounts(line)[0]?.value }] : []
+          })
         : []
     if (people.length > 0) {
       for (const person of people) {
-        made.push({ ...base, driver: properName(person), truck: '', amount, checks: [...checks], sharedBy: 1 })
+        // An amount behind the name is the salary of that person.
+        made.push({
+          ...base,
+          driver: properName(person.name),
+          truck: '',
+          amount: person.own ?? amount,
+          checks: person.own === undefined ? [...checks] : [],
+          sharedBy: 1,
+        })
       }
     } else if (trucks.length > 1) {
       // "Each truck 20L", or one amount for all of them together.
@@ -452,6 +546,7 @@ export function readExpenses(
   closeWaiting()
 
   useHints(drafts, hints, unused)
+  settleTrucks(drafts, options.knownTrucks ?? [])
   settleDrivers(drafts, options.knownDrivers ?? [])
   checkFuelPrices(drafts)
 
@@ -504,11 +599,34 @@ function useHints(drafts: Draft[], hints: Hint[], unused: ChatMessage[]): void {
       continue
     }
     for (const draft of drafts.filter((item) => item.index === nearest.index)) {
+      if (hint.unsure) {
+        draft.checks.push(`The amount is on the receipt next to it, but it was hard to read (${hint.unsure}).`)
+        continue
+      }
       draft.amount = hint.value / draft.sharedBy
       draft.checks.push(
         `The amount comes from ${hint.from} next to it${draft.sharedBy > 1 ? `, shared by ${draft.sharedBy} trucks` : ''}.`,
       )
     }
+  }
+}
+
+/**
+ * "T706EEQ" is T706EQQ when that truck is known. Only the letters may differ:
+ * T711EQQ and T712EQQ are two real trucks.
+ */
+function settleTrucks(drafts: Draft[], known: string[]): void {
+  const seen = new Map<string, number>(known.map((truck) => [matchKey(truck), 100]))
+  for (const { truck } of drafts) if (truck !== '') seen.set(truck, (seen.get(truck) ?? 0) + 1)
+  for (const draft of drafts) {
+    const count = seen.get(draft.truck) ?? 0
+    if (draft.truck === '' || count > 1) continue
+    const better = [...seen].filter(
+      ([truck, times]) => times > count && truck.slice(0, 4) === draft.truck.slice(0, 4) && findSimilarWord(draft.truck, [truck]) !== null,
+    )
+    if (better.length !== 1) continue
+    draft.checks.push(`The message says ${draft.truck}. ${better[0][0]} was used, because that is a truck you have.`)
+    draft.truck = better[0][0]
   }
 }
 

@@ -45,6 +45,8 @@ database. **Your data stays on this computer.**
 - **Chat screenshots become a sheet.** Pick screenshots of the messages about your
   trucks, check the rows that were found, and the expenses sheet is made. The
   pictures are read on this computer and never sent anywhere.
+- **A transport report out of a message.** Paste the message with the number of
+  trips; the drivers are filled in, and counting mistakes in it are pointed out.
 - **New documents out of transport reports.** Trips by cargo, or all the trips of
   one driver, to every location or only the ones you pick, with a total for each
   month and for all the months together.
@@ -162,6 +164,7 @@ screen, one editor, one list screen. The interesting parts are:
 - `src/pdf/importPdf.ts`, `src/pdf/importTable.ts` - reading a PDF back into a table
 - `src/utils/combineTables.ts` - putting several imported files into one table
 - `src/utils/tripReports.ts`, `src/components/OrganizeDialog.tsx` - new documents made from transport reports
+- `src/utils/tripMessages.ts`, `src/components/TripMessageDialog.tsx` - a transport report made from a message
 - `src/screenshot/readScreenshots.ts` - finding the words on pictures (Tesseract, served from the app itself)
 - `src/screenshot/chatMessages.ts`, `src/screenshot/readExpenses.ts` - turning chat messages into expenses
 - `src/excel/readXlsx.ts` - reading an .xlsx file (no extra library needed)

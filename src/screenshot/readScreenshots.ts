@@ -60,14 +60,18 @@ async function preparePicture(file: File): Promise<{ canvas: HTMLCanvasElement; 
   const image = context.getImageData(0, 0, canvas.width, canvas.height)
   const { data } = image
   let sum = 0
+  // Pale green letters on white, as on a payment receipt, nearly disappear in
+  // grey. Their darkest colour (here red or blue) still stands out.
+  const darkest = new Uint8ClampedArray(data.length / 4)
   for (let at = 0; at < data.length; at += 4) {
+    darkest[at / 4] = Math.min(data[at], data[at + 1], data[at + 2])
     const grey = data[at] * 0.299 + data[at + 1] * 0.587 + data[at + 2] * 0.114
     data[at] = grey
     sum += grey
   }
   const dark = sum / (data.length / 4) < 110
   for (let at = 0; at < data.length; at += 4) {
-    const grey = dark ? 255 - data[at] : data[at]
+    const grey = dark ? 255 - data[at] : darkest[at / 4]
     data[at] = grey
     data[at + 1] = grey
     data[at + 2] = grey
@@ -151,11 +155,36 @@ async function readDarkBlock(reader: Worker, canvas: HTMLCanvasElement, block: B
   return { ...biggest, bbox: { x0: x0 + block.left, x1: x1 + block.left, y0: y0 + block.top, y1: y1 + block.top } }
 }
 
-/** `mode` is how the reader looks at the picture: "3" as a page, "11" as loose words. */
-async function findLines(reader: Worker, canvas: HTMLCanvasElement, mode: '3' | '11'): Promise<Line[]> {
+/** `mode` is how the reader looks at the picture: "3" as a page, "6" as one block, "11" as loose words. */
+async function findLines(reader: Worker, canvas: HTMLCanvasElement, mode: '3' | '6' | '11'): Promise<Line[]> {
   await reader.setParameters({ tessedit_pageseg_mode: mode as PSM, user_defined_dpi: '300' })
   const { data } = await reader.recognize(canvas, {}, { text: false, blocks: true })
   return (data.blocks ?? []).flatMap((block) => block.paragraphs.flatMap((paragraph) => paragraph.lines))
+}
+
+/**
+ * Reads the amount of a payment receipt once more, much larger: its letters are
+ * so small and thin that numbers go missing at the normal size.
+ */
+async function readReceiptAmount(reader: Worker, canvas: HTMLCanvasElement, line: Line, scale: number): Promise<string> {
+  const { x0, y0, y1 } = line.bbox
+  const edge = 5 * scale
+  const top = Math.max(0, y0 - edge)
+  const height = Math.min(canvas.height, y1 + edge) - top
+  const left = Math.max(0, x0 - edge)
+  const width = Math.min(canvas.width - left, 250 * scale)
+  const larger = 4 / scale
+  const piece = document.createElement('canvas')
+  piece.width = width * larger
+  piece.height = height * larger
+  const context = piece.getContext('2d')
+  if (!context) return line.text
+  context.imageSmoothingQuality = 'high'
+  context.drawImage(canvas, left, top, width, height, 0, 0, piece.width, piece.height)
+  const text = (await findLines(reader, piece, '6')).map((found) => found.text.trim()).join(' ')
+  // "TZS 129,270" is often seen as "T25129,270".
+  const tidy = text.replace(/\bT[Z2][S5]\s?(?=\d{1,3}[,.]\d)/, 'TZS ')
+  return /^(total )?amount\b.*\d/i.test(tidy) ? tidy : line.text
 }
 
 async function readPicture(reader: Worker, file: File, picture: number): Promise<ChatMessage[]> {
@@ -170,6 +199,9 @@ async function readPicture(reader: Worker, file: File, picture: number): Promise
   for (const block of blocks) {
     const number = await readDarkBlock(reader, canvas, block)
     if (number) found.push(number)
+  }
+  for (const line of found) {
+    if (/^\W*(total\s+)?amount\b/i.test(line.text)) line.text = await readReceiptAmount(reader, canvas, line, scale)
   }
   const lines: ScreenLine[] = found.map((line) => ({
     text: line.text,

@@ -75,6 +75,33 @@ read, so type those amounts in. For the best result, do not cut a message in
 half at the edge of a screenshot. The pictures are read on your own computer and
 are never sent anywhere.
 
+**To make the transport report of a month.** On the home page, under **Organize
+documents**, click **Report from a message**. Paste the message with the number of
+trips of every truck and click **Read the message**. It can be written like this:
+
+```
+Number of trips for December
+1. Truck no T 111 AAA
+three trips
+2. Truck no T 222 BBB
+a) One trip to Dodoma
+b) Six trips to dsm
+Total 7 trips
+Total trips 10
+```
+
+The app fills in the drivers from your newest earlier report, and checks the
+counting for you. It tells you when the totals in the message are not what the
+trips add up to, when a number in the list is skipped, when a truck is there twice,
+and when a truck of last month is missing. You have to look at these before the
+report can be made. When two drivers shared a truck, it asks who made the trips.
+
+For an accurate report, ask for the place **and the cargo** of every trip: `three
+trips of maize from Njombe`, `six trips of spirit to dsm`. Trips without a cargo can
+be given one in the list with **Cargo?**. Without a list you can use screenshots of
+the mileage requests; each `mileage for trip to ...` is counted as one trip, so a
+trip nobody asked mileage for is missing.
+
 **To make a new document out of your transport reports.** On the home page, under
 **Organize documents**, pick a format:
 
