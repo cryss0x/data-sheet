@@ -16,7 +16,7 @@ import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import type { Column, Row, SheetDocument } from '../types'
 import { cellToText, formatDateTime, formatNumber, safeFileName } from '../utils/format'
-import { calculateSubtotals, grandTotalLine, subtotalLabelSpan, totalsCellText } from '../utils/totals'
+import { calculateSubtotals, grandTotalLine, hasTotals, subtotalLabelSpan, totalsCellText } from '../utils/totals'
 import type { GroupInfo, TotalsResult } from '../utils/totals'
 
 /** A colour used for the heading row: the same teal as the app. */
@@ -159,6 +159,9 @@ export function buildPdfDocument({
       },
     },
   })
+
+  // Without numbers there is nothing to add up.
+  if (!hasTotals(columns)) footerRows.length = 0
 
   if (settings.showRowCount) {
     footerRows.push({

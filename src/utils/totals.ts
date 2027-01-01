@@ -141,6 +141,10 @@ export function subtotalLabelSpan(columns: Column[]): number {
   return first < 0 ? columns.length : Math.max(1, first)
 }
 
+/** A list of drivers has nothing to add up, so it gets no lines with totals. */
+export const hasTotals = (columns: Column[]) =>
+  columns.some((column) => column.type === 'amount' || column.type === 'quantity')
+
 /** The very last line: all the money, or all the trips. */
 export function grandTotalLine(
   columns: Column[],

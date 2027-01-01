@@ -125,6 +125,14 @@ a cargo unless you choose one for it. If you imported a transport report into th
 app before this was added, import its PDF again: older imports could put a trip
 under the wrong driver.
 
+**To make a drivers list from screenshots.** Click **Read screenshots** in the same
+way. When drivers are named in the messages, you can choose **Drivers list** instead
+of **Expenses sheet**. Every driver is there once, with the truck, the fullest name
+and the phone number. A number of somebody else, such as `Pay to ...` or `Send money
+to ...`, is not given to the driver; the box stays empty and the app says whose
+number it saw. A screenshot of a plain list (`T 111 AAA  Juma Ali  0700 000 001`)
+works too.
+
 **To keep it safe.** Put the folder you chose in Google Drive, OneDrive or
 Dropbox and your documents follow you to the other computer. Click **Back up
 everything** on the home page for a single file you can keep as a spare.

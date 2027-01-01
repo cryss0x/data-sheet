@@ -106,7 +106,7 @@ export function HomeScreen({
           <Button big full title="Pick several files at once to put them into one document" onClick={onImport}>
             Import PDF or Excel
           </Button>
-          <Button big full title="Pick screenshots of chat messages and turn them into an expenses sheet" onClick={onImportScreenshots}>
+          <Button big full title="Pick screenshots of chat messages and turn them into an expenses sheet or a drivers list" onClick={onImportScreenshots}>
             Read screenshots
           </Button>
         </div>

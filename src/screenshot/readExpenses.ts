@@ -166,7 +166,7 @@ export function parseAmount(raw: string): FoundAmount | null {
 /** "tsh 90,000", "90,000/=" and "90,000". A phone number is none of these. */
 const AMOUNT = /\b(?:tshs?|tzs|sh)\.?\s*(\d[\d.,]*)|(\d[\d.,]*)\s*\/\s*[=-]|(?<![\d,])(\d{1,3}(?:,\d{3})+)(?![\d,])/gi
 
-function findAmounts(text: string): FoundAmount[] {
+export function findAmounts(text: string): FoundAmount[] {
   return [...text.matchAll(AMOUNT)].flatMap((match) => parseAmount(match[1] ?? match[2] ?? match[3]) ?? [])
 }
 
@@ -201,7 +201,7 @@ function chooseAmount(lines: string[], checks: string[]): number | null {
 
 /* ---------------------------------------------------------- trucks and drivers */
 
-function findTrucks(text: string): string[] {
+export function findTrucks(text: string): string[] {
   const found = [...text.matchAll(/(?<![A-Z0-9])T?\s?(\d{3})\s?([A-Z]{3})(?![A-Za-z])/g)]
     .filter((match) => !/^(TSH|TZS|KSH|USD|LTR)$/.test(match[2]))
     .map((match) => `T${match[1]}${match[2]}`)
@@ -219,6 +219,16 @@ const properName = (name: string) => name[0].toUpperCase() + name.slice(1).toLow
 export function driversFromDocuments(documents: SheetDocument[]): { driver: string; truck: string }[] {
   const pairs: { driver: string; truck: string }[] = []
   for (const document of documents) {
+    // A drivers list says it directly.
+    const idOf = (pattern: RegExp) => document.columns?.find((column) => pattern.test(column.name))?.id
+    const [driverId, truckId] = [idOf(/driver/i), idOf(/truck/i)]
+    if (driverId && truckId && idOf(/phone/i)) {
+      for (const row of document.rows) {
+        const [driver, truck] = [driverId, truckId].map((id) => cellToText(row.values[id]).trim())
+        if (driver !== '' && truck !== '') pairs.push({ driver: properName(driver.split(/\s+/)[0]), truck })
+      }
+      continue
+    }
     for (const row of document.rows) {
       const cells = Object.values(row.values).map(cellToText)
       const truck = cells.find((text) => /^T?\s?\d{3}\s?[A-Z]{3}$/i.test(text.trim()))
@@ -230,7 +240,7 @@ export function driversFromDocuments(documents: SheetDocument[]): { driver: stri
 }
 
 /** The truck a driver was seen on most. */
-function usualTruck(driver: string, pairs: { driver: string; truck: string }[]): string {
+export function usualTruck(driver: string, pairs: { driver: string; truck: string }[]): string {
   const counts = new Map<string, number>()
   for (const pair of pairs) {
     if (isSameWord(pair.driver, driver)) counts.set(pair.truck, (counts.get(pair.truck) ?? 0) + 1)

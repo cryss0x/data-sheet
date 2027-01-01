@@ -1,7 +1,9 @@
 /**
  * components/ImportScreenshotsDialog.tsx
  * --------------------------------------
- * Turning screenshots of chat messages into a "Total expenses" document.
+ * Turning screenshots of chat messages into a "Total expenses" document, or into
+ * a "Drivers list" (see DriversReview.tsx). Both come from the same messages, so
+ * the pictures are read once and the person picks what to make.
  *
  * The pictures are read on this computer, and every row that was found can be
  * checked and corrected here before the document is made. A row the app is not
@@ -11,12 +13,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { DEFAULT_SETTINGS, TEMPLATES } from '../constants'
 import type { ChatMessage } from '../screenshot/chatMessages'
+import { readDrivers } from '../screenshot/readDrivers'
+import type { DriverEntry } from '../screenshot/readDrivers'
 import { driversFromDocuments, readExpenses } from '../screenshot/readExpenses'
 import type { ExpenseColumn, ExpenseEntry } from '../screenshot/readExpenses'
 import { readScreenshots } from '../screenshot/readScreenshots'
 import type { Column, Row, SheetDocument } from '../types'
 import { cleanNumberText, dateSortNumber, formatNumber, parseNumber, plural } from '../utils/format'
 import { newId } from '../utils/id'
+import { DriversReview } from './DriversReview'
+import { PicturePiece } from './PicturePiece'
 import { Button, Modal, TextField } from './ui'
 
 const EXPENSES = TEMPLATES.find((template) => template.key === 'expenses') ?? TEMPLATES[0]
@@ -37,27 +43,6 @@ function titleFor(month: string, documents: SheetDocument[]): string {
   const [year, number] = month.split('-').map(Number)
   const name = new Date(Date.UTC(year, number - 1, 1)).toLocaleString('en-US', { month: 'long', timeZone: 'UTC' })
   return `${(start ?? 'Total expenses of trucks').toUpperCase()} ${name.toUpperCase()} ${year}`
-}
-
-/** The piece of a screenshot where a message is. */
-function PicturePiece({ url, message }: { url: string; message: ChatMessage }) {
-  const [size, setSize] = useState<{ width: number; height: number } | null>(null)
-  const top = Math.max(0, message.top - 12)
-  const height = Math.min(message.bottom + 12, size?.height ?? Infinity) - top
-  return (
-    <div
-      className="relative max-w-full overflow-hidden rounded-lg border border-slate-300"
-      style={size ? { width: size.width, aspectRatio: `${size.width} / ${height}` } : { height: 0 }}
-    >
-      <img
-        src={url}
-        alt={message.lines.join(' ')}
-        onLoad={(event) => setSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
-        className="absolute left-0 w-full max-w-none"
-        style={size ? { top: `${(-top / height) * 100}%` } : undefined}
-      />
-    </div>
-  )
 }
 
 export function ImportScreenshotsDialog({
@@ -81,6 +66,9 @@ export function ImportScreenshotsDialog({
   const [done, setDone] = useState(0)
   const [problem, setProblem] = useState('')
   const [rows, setRows] = useState<ReviewRow[] | null>(null)
+  const [drivers, setDrivers] = useState<DriverEntry[]>([])
+  const [making, setMaking] = useState<'expenses' | 'drivers'>('expenses')
+  const [hasExpenses, setHasExpenses] = useState(false)
   const [unused, setUnused] = useState<ChatMessage[]>([])
   const [month, setMonth] = useState('')
   const [title, setTitle] = useState('')
@@ -120,12 +108,16 @@ export function ImportScreenshotsDialog({
           knownTrucks,
           knownDrivers: driversFromDocuments(documents),
         })
-        if (found.entries.length === 0) {
+        const people = readDrivers(messages, { knownTrucks, knownDrivers: driversFromDocuments(documents) })
+        if (found.entries.length === 0 && people.length === 0) {
           setProblem(
-            'No expenses were found on these pictures. This works with screenshots of chat messages that name a truck, an amount and what it is for.',
+            'No expenses and no drivers were found on these pictures. This works with screenshots of chat messages that name a truck with an amount and what it is for, or a truck with its driver.',
           )
           return
         }
+        setDrivers(people)
+        setHasExpenses(found.entries.length > 0)
+        if (found.entries.length === 0) setMaking('drivers')
         setRows(found.entries.map((entry) => ({ ...entry, id: newId('row') })))
         setUnused(found.unused)
         setMonth(found.month)
@@ -240,8 +232,38 @@ export function ImportScreenshotsDialog({
     )
   }
 
+  const choices = [
+    { value: 'expenses' as const, label: 'Expenses sheet', help: plural(rows.length, 'row') },
+    { value: 'drivers' as const, label: 'Drivers list', help: plural(drivers.length, 'driver') },
+  ]
+  const choice =
+    hasExpenses && drivers.length > 0 ? (
+      <div className="mb-4">
+        <p className="mb-2 text-sm font-bold">What do you want to make?</p>
+        <div className="grid grid-cols-2 gap-2">
+          {choices.map((item) => (
+            <button
+              key={item.value}
+              type="button"
+              aria-pressed={making === item.value}
+              onClick={() => setMaking(item.value)}
+              className={`rounded-xl border-2 p-3 text-left ${
+                making === item.value ? 'border-brand-600 bg-brand-50' : 'border-slate-200 bg-white hover:border-slate-300'
+              }`}
+            >
+              <span className="block font-bold text-ink-900">{item.label}</span>
+              <span className="block text-sm text-ink-500">{item.help} found</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    ) : null
+
   return (
     <Modal title="Read screenshots" onClose={onClose} wide>
+      {choice}
+      {/* Both stay on the page, so corrections are kept when switching. */}
+      <div hidden={making !== 'expenses'}>
       <p className="mb-1 text-sm font-bold">What is this document called?</p>
       <TextField value={title} onChange={setTitle} ariaLabel="Document title" />
 
@@ -380,6 +402,19 @@ export function ImportScreenshotsDialog({
           {saving ? 'Making…' : 'Make the document'}
         </Button>
       </div>
+      </div>
+      {drivers.length > 0 ? (
+        <div hidden={making !== 'drivers'}>
+          <DriversReview
+            entries={drivers}
+            urls={urls}
+            documents={documents}
+            onAddPictures={() => void addPictures()}
+            onCreate={onCreate}
+            onClose={onClose}
+          />
+        </div>
+      ) : null}
     </Modal>
   )
 }

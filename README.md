@@ -44,7 +44,8 @@ database. **Your data stays on this computer.**
   they become one table, with a warning when the same rows are in two files.
 - **Chat screenshots become a sheet.** Pick screenshots of the messages about your
   trucks, check the rows that were found, and the expenses sheet is made. The
-  pictures are read on this computer and never sent anywhere.
+  pictures are read on this computer and never sent anywhere. The same screenshots
+  can also make a drivers list: truck, driver and phone number.
 - **A transport report out of a message.** Paste the message with the number of
   trips; the drivers are filled in, and counting mistakes in it are pointed out.
 - **New documents out of transport reports.** Trips by cargo, or all the trips of
@@ -167,6 +168,7 @@ screen, one editor, one list screen. The interesting parts are:
 - `src/utils/tripMessages.ts`, `src/components/TripMessageDialog.tsx` - a transport report made from a message
 - `src/screenshot/readScreenshots.ts` - finding the words on pictures (Tesseract, served from the app itself)
 - `src/screenshot/chatMessages.ts`, `src/screenshot/readExpenses.ts` - turning chat messages into expenses
+- `src/screenshot/readDrivers.ts` - finding the drivers and their own phone numbers in chat messages
 - `src/excel/readXlsx.ts` - reading an .xlsx file (no extra library needed)
 - `src/excel/importSheet.ts` - turning a sheet, or a fuel ledger, into rows
 - `scripts/check.mjs` - the automatic checks

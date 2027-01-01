@@ -1289,5 +1289,34 @@ section('20. A transport report out of a message')
   check('a cell is not stretched into the next number', calculateGroups([col('SN', 'text'), col('Description', 'text')], sameWords).map((info) => info.description), [1, 2, 1])
 }
 
+section('21. A drivers list out of screenshots')
+{
+  const { readDrivers, findPhone } = await import('../src/screenshot/readDrivers.ts')
+  const message = (lines, doubtful = []) => ({ lines, doubtful, picture: 0, top: 0, bottom: 10, cut: false })
+  const list = (...messages) => readDrivers(messages.map((lines) => message(lines)))
+  const cells = (entries) => entries.map((e) => `${e.truck}|${e.driver}|${e.phone}|${e.checks.length}`)
+  check('phone numbers in many forms', ['Phone no.0700 000 001', 'Phone.0700 000001', 'no.070 000 0001', '+255700 000 001', '190,000/=', '68088166', '0700 000 00'].map(findPhone), ['0700 000 001', '0700 000 001', '0700 000 001', '0700 000 001', '', '', ''])
+  const juma = ['Truck no T 111 AAA', 'Driver name Juma', 'Phone no.0700 000 001', 'He need mileage 90,000/=']
+  check('a driver is listed once, with the fullest name', cells(list(juma, juma, ['Drivers salary 400,000/=', '1.Juma Ali', 'phone no. 0700 000 001', '2.Asha Omari', 'Phone 0700 000 002'])), ['T111AAA|Juma Ali|0700 000 001|0', '|Asha Omari|0700 000 002|1'])
+  for (const [how, lines] of [
+    ['pay to, with the name behind it', ['Pay to. 0700 000 009 Neema Said']],
+    ['send money to, on the line above', ['Send money to Neema', 'Phone no.0700 000 009']],
+    ['a name on the line below', ['Phone no.0700 000 009', 'Name neema said']],
+  ]) {
+    const [entry] = list(['Truck no T 111 AAA', 'Driver name Juma', ...lines])
+    check(`a number of somebody else is not used: ${how}`, [entry.phone, entry.checks[0].includes('0700 000 009 (Neema')], ['', true])
+  }
+  check('the name of the driver himself below the number is fine', list(['Truck no T 111 AAA', 'Driver name Juma', 'Phone no.0700 000 001', 'Name Juma Ally'])[0].phone, '0700 000 001')
+  check('the number seen most is used, and the other one is named', cells(list(juma, juma, ['Truck no T 111 AAA', 'Driver name Juma', 'Phone no.0700 000 005'])), ['T111AAA|Juma|0700 000 001|1'])
+  check('a corrected truck', cells(list(juma, ['Nov 29 truck no ni 222 BBB'])), ['T222BBB|Juma|0700 000 001|0'])
+  check('two drivers with one first name stay apart', list(['1. T111AAA Juma Ali 0700 000 001', '2. T222BBB Juma Hassan 0700 000 002']).length, 2)
+  check('a plain list', cells(list(['Truck number Driver name Phone number', 'T 111 AAA JUMA ALI 0700 000 001', '2. ASHA OMARI T222 BBB 0700 000 002'], ['Truck no T 333 CCC', 'Musa Said', '0700 000 003'])), ['T111AAA|JUMA ALI|0700 000 001|0', 'T222BBB|ASHA OMARI|0700 000 002|0', 'T333CCC|Musa Said|0700 000 003|0'])
+  check('a request without a driver is not a driver', list(['Truck no T 111 AAA', 'We need to pay some expenses', 'Phone no 0700 000 009', 'Neema Said']), [])
+  const { hasTotals } = await import('../src/utils/totals.ts')
+  check('a list without numbers has no totals', [hasTotals([col('Driver', 'text')]), hasTotals([col('Driver', 'text'), col('Trips', 'quantity')])], [false, true])
+  const saved = { columns: [{ id: 'a', name: 'Truck Number' }, { id: 'b', name: 'Driver Name' }, { id: 'c', name: 'Phone Number' }], rows: [row({ a: 'T222 BBB', b: 'ASHA OMARI', c: '' })] }
+  check('a saved drivers list tells the truck', readDrivers([message(['Drivers salary', '1. Asha Omari', 'Phone 0700 000 002'])], { knownDrivers: driversFromDocuments([saved]) })[0].truck, 'T222 BBB')
+}
+
 console.log(`\n${passed} checks passed, ${failed} failed.`)
 if (failed > 0) process.exit(1)

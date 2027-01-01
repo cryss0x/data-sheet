@@ -16,7 +16,7 @@ import { Fragment, useEffect, useRef } from 'react'
 import type { CellValue, Column, DeletedRow, ListsFile, Row, SheetSettings } from '../types'
 import { formatNumber, plural } from '../utils/format'
 import type { GroupInfo, TotalsResult } from '../utils/totals'
-import { calculateSubtotals, grandTotalLine, subtotalLabelSpan, totalsCellText } from '../utils/totals'
+import { calculateSubtotals, grandTotalLine, hasTotals, subtotalLabelSpan, totalsCellText } from '../utils/totals'
 import { CellEditor } from './CellInputs'
 
 function SelectAllCheckbox({
@@ -242,35 +242,38 @@ export function DataTable({
 
         {rows.length > 0 ? (
           <tfoot>
-            {/* The bar that names the column totals. */}
-            <tr className="bg-slate-200">
-              <td colSpan={columns.length + 2} className="border border-slate-300 px-3 py-2 text-center text-xs font-black tracking-widest text-ink-900">
-                TOTALS PER COLUMN
-              </td>
-            </tr>
-            <tr className="bg-white">
-              <td className="border border-slate-300" />
-              {columns.map((column) => (
-                <td
-                  key={column.id}
-                  className={`border border-slate-300 px-3 py-2.5 text-sm font-bold ${
-                    column.type === 'amount' || column.type === 'quantity' ? 'text-right tabular' : 'text-center text-ink-500'
-                  }`}
-                >
-                  {column.type === 'amount' || column.type === 'quantity'
-                    ? totalsCellText(column, rows, totals)
-                    : ''}
-                </td>
-              ))}
-              <td className="border border-slate-300" />
-            </tr>
+            {hasTotals(columns) ? (
+              <>
+                {/* The bar that names the column totals. */}
+                <tr className="bg-slate-200">
+                  <td colSpan={columns.length + 2} className="border border-slate-300 px-3 py-2 text-center text-xs font-black tracking-widest text-ink-900">
+                    TOTALS PER COLUMN
+                  </td>
+                </tr>
+                <tr className="bg-white">
+                  <td className="border border-slate-300" />
+                  {columns.map((column) => (
+                    <td
+                      key={column.id}
+                      className={`border border-slate-300 px-3 py-2.5 text-sm font-bold ${
+                        column.type === 'amount' || column.type === 'quantity' ? 'text-right tabular' : 'text-center text-ink-500'
+                      }`}
+                    >
+                      {column.type === 'amount' || column.type === 'quantity'
+                        ? totalsCellText(column, rows, totals)
+                        : ''}
+                    </td>
+                  ))}
+                  <td className="border border-slate-300" />
+                </tr>
 
-            <tr className="bg-brand-700 text-white">
-              <td colSpan={columns.length + 2} className="border border-brand-800 px-3 py-3 text-center text-sm font-black tracking-widest">
-                {lastLine.label}&nbsp;&nbsp;{formatNumber(lastLine.value)}
-              </td>
-            </tr>
-
+                <tr className="bg-brand-700 text-white">
+                  <td colSpan={columns.length + 2} className="border border-brand-800 px-3 py-3 text-center text-sm font-black tracking-widest">
+                    {lastLine.label}&nbsp;&nbsp;{formatNumber(lastLine.value)}
+                  </td>
+                </tr>
+              </>
+            ) : null}
             {settings.showRowCount ? (
               <tr className="bg-slate-100">
                 <td colSpan={columns.length + 2} className="border border-slate-300 px-3 py-2 text-center text-xs font-semibold text-ink-700">

@@ -12,7 +12,7 @@ import { Fragment } from 'react'
 import type { Column, Row, SheetSettings } from '../types'
 import { cellToList, cellToText, formatDateTime, formatNumber } from '../utils/format'
 import type { GroupInfo, TotalsResult } from '../utils/totals'
-import { calculateSubtotals, grandTotalLine, subtotalLabelSpan, totalsCellText } from '../utils/totals'
+import { calculateSubtotals, grandTotalLine, hasTotals, subtotalLabelSpan, totalsCellText } from '../utils/totals'
 
 export function PrintSheet({
   title,
@@ -111,31 +111,35 @@ export function PrintSheet({
           })}
         </tbody>
         <tfoot>
-          <tr>
-            <td colSpan={columns.length} className="border border-slate-500 bg-slate-100 px-1.5 py-1 text-center font-bold">
-              TOTALS PER COLUMN
-            </td>
-          </tr>
-          <tr>
-            {columns.map((column) => (
-              <td
-                key={column.id}
-                className={`border border-slate-400 px-1.5 py-1 font-bold ${
-                  isNumberColumn(column) ? 'text-right' : 'text-center'
-                }`}
-              >
-                {isNumberColumn(column) ? totalsCellText(column, rows, totals) : ''}
-              </td>
-            ))}
-          </tr>
-          <tr>
-            <td
-              colSpan={columns.length}
-              className="border border-slate-500 bg-slate-700 px-1.5 py-1.5 text-center font-black text-white"
-            >
-              {lastLine.label}&nbsp;&nbsp;{formatNumber(lastLine.value)}
-            </td>
-          </tr>
+          {hasTotals(columns) ? (
+            <>
+              <tr>
+                <td colSpan={columns.length} className="border border-slate-500 bg-slate-100 px-1.5 py-1 text-center font-bold">
+                  TOTALS PER COLUMN
+                </td>
+              </tr>
+              <tr>
+                {columns.map((column) => (
+                  <td
+                    key={column.id}
+                    className={`border border-slate-400 px-1.5 py-1 font-bold ${
+                      isNumberColumn(column) ? 'text-right' : 'text-center'
+                    }`}
+                  >
+                    {isNumberColumn(column) ? totalsCellText(column, rows, totals) : ''}
+                  </td>
+                ))}
+              </tr>
+              <tr>
+                <td
+                  colSpan={columns.length}
+                  className="border border-slate-500 bg-slate-700 px-1.5 py-1.5 text-center font-black text-white"
+                >
+                  {lastLine.label}&nbsp;&nbsp;{formatNumber(lastLine.value)}
+                </td>
+              </tr>
+            </>
+          ) : null}
           {settings.showRowCount ? (
             <tr>
               <td colSpan={columns.length} className="border border-slate-400 px-1.5 py-1 text-center font-semibold">

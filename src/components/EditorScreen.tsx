@@ -14,7 +14,7 @@ import { PRIVACY_NOTE } from '../constants'
 import type { DeletedRow, ListsFile, Row, SheetDocument, SheetSettings } from '../types'
 import { formatNumber, plural } from '../utils/format'
 import { applyLinks } from '../utils/links'
-import { calculateGroups, calculateTotals, filterRows, grandTotalLine, sortRows } from '../utils/totals'
+import { calculateGroups, calculateTotals, filterRows, grandTotalLine, hasTotals, sortRows } from '../utils/totals'
 import type { RowFilter } from '../utils/totals'
 import { ColumnDesigner } from './ColumnDesigner'
 import { DataTable } from './DataTable'
@@ -423,7 +423,7 @@ export function EditorScreen({
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-ink-500">
-            {plural(rows.length, 'row')} saved · {lastLine.label.toLowerCase()} {formatNumber(lastLine.value)} · {PRIVACY_NOTE}
+            {plural(rows.length, 'row')} saved · {hasTotals(columns) ? `${lastLine.label.toLowerCase()} ${formatNumber(lastLine.value)} · ` : ''} {PRIVACY_NOTE}
           </p>
           <Button kind="danger" onClick={() => setAskingDeleteDocument(true)}>
             Delete this document
